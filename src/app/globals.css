@@ -17,6 +17,11 @@ html {
 
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
+  /* Respect notches / home indicator when opened from the home screen. */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 /* Keep numbers, emails, URLs and IDs readable inside RTL text. */

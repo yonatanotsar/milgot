@@ -7,6 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { changePasswordAction, saveSettingsAction } from "@/app/actions";
 import { formatDateTime } from "@/lib/format";
 import { env } from "@/lib/env";
+import { InstallAppCard } from "@/components/pwa";
 
 const ACTIONS: Record<string, string> = {
   "auth.register": "הרשמה",
@@ -40,6 +41,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader title="הגדרות" />
       <Flash ok={sp.ok} err={sp.err} />
+      <div className="mb-6">
+        <InstallAppCard />
+      </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardTitle>התראות בדוא״ל</CardTitle>
