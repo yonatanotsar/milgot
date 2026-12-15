@@ -25,7 +25,7 @@ function getClient() {
 
 export class AiUnavailableError extends Error {
   constructor() {
-    super("שירות ה-AI אינו מוגדר. יש להגדיר ANTHROPIC_API_KEY בקובץ הסביבה.");
+    super("שירות ה-AI אינו מחובר. אפשר להיעזר בכפתור \"כתיבה בעזרת Claude\" במסגרת המנוי שלך.");
   }
 }
 
