@@ -1,0 +1,390 @@
+// Scholarship discovery: fetch configured sources, run web searches (via Claude), extract, verify against the
+// source text, classify volunteering conservatively, deduplicate, record changes, and notify users.
+import { and, eq, inArray } from "drizzle-orm";
+import { db } from "../db";
+import {
+  applications,
+  discoveryRuns,
+  discoverySources,
+  scholarshipChanges,
+  scholarships,
+  users,
+  type DiscoverySource,
+  type NewScholarship,
+  type Scholarship,
+} from "../db/schema";
+import { fetchPage } from "./fetch";
+import { heuristicExtract } from "./heuristic";
+import { classifyVolunteering, quoteAppearsIn } from "../scholarships/classify";
+import { aiAvailable, aiErrorMessage, extractScholarshipsFromText, searchScholarshipsWeb, type ExtractedScholarship } from "../ai/claude";
+import { sha256 } from "../crypto";
+import { daysUntil, todayIso } from "../format";
+import type { Criterion, FormField } from "../types";
+import { notify } from "../notifications";
+import { getProfile } from "../profile";
+import { evaluateEligibility } from "../scholarships/eligibility";
+
+const BASIC_FIELDS: FormField[] = [
+  { key: "fullName", labelHe: "שם מלא", type: "text", required: false, profileKey: "fullName" },
+  { key: "idNumber", labelHe: "מספר תעודת זהות", type: "text", required: false, profileKey: "idNumber" },
+  { key: "email", labelHe: "דואר אלקטרוני", type: "email", required: false, profileKey: "email" },
+  { key: "phone", labelHe: "טלפון", type: "tel", required: false, profileKey: "phone" },
+  { key: "institution", labelHe: "מוסד לימודים", type: "text", required: false, profileKey: "institution" },
+  { key: "fieldOfStudy", labelHe: "תחום לימודים", type: "text", required: false, profileKey: "fieldOfStudy" },
+];
+
+class RunLog {
+  lines: string[] = [];
+  add(s: string) {
+    this.lines.push(`${new Date().toISOString().slice(11, 19)} ${s}`);
+  }
+}
+
+function numberAppears(n: number, text: string) {
+  const plain = String(n);
+  const withCommas = n.toLocaleString("en-US");
+  return text.includes(plain) || text.includes(withCommas);
+}
+
+function dateAppears(iso: string, text: string) {
+  const [y, m, d] = iso.split("-");
+  const forms = [`${+d}/${+m}/${y}`, `${d}/${m}/${y}`, `${+d}.${+m}.${y}`, `${d}.${m}.${y}`, iso, `${+d}/${+m}/${y.slice(2)}`];
+  return forms.some((f) => text.includes(f)) || text.includes(y);
+}
+
+function inferStatus(deadline: string | null, opensAt: string | null, fallback: string) {
+  const d = daysUntil(deadline);
+  if (d !== null && d < 0) return "closed";
+  const o = daysUntil(opensAt);
+  if (o !== null && o > 0) return "upcoming";
+  return fallback;
+}
+
+/** Converts an AI extraction into a DB record, dropping any fact that cannot be confirmed in the fetched source text. */
+export function fromExtraction(e: ExtractedScholarship, sourceText: string | null, sourceId: string | null): NewScholarship {
+  const notes: string[] = [];
+  let amountMin = e.amountMin;
+  let amountMax = e.amountMax;
+  let deadline = e.deadline;
+  if (sourceText) {
+    if (amountMax && !numberAppears(amountMax, sourceText)) {
+      amountMax = null;
+      notes.push("הסכום לא אומת בטקסט המקור");
+    }
+    if (amountMin && !numberAppears(amountMin, sourceText)) amountMin = null;
+    if (deadline && !dateAppears(deadline, sourceText)) {
+      deadline = null;
+      notes.push("המועד האחרון לא אומת בטקסט המקור");
+    }
+  }
+  // Volunteering: accept the AI's classification only with a verbatim quote found in the source.
+  const rule = sourceText ? classifyVolunteering(sourceText) : null;
+  let category = "needs_verification";
+  let reason = "לא נמצאה ראיה ברורה במקור לגבי חובת התנדבות — נדרש אימות.";
+  if (e.volunteer.category !== "needs_verification" && e.volunteer.evidenceQuote && sourceText && quoteAppearsIn(e.volunteer.evidenceQuote, sourceText)) {
+    category = e.volunteer.category;
+    reason = `על סמך ציטוט מהמקור: "${e.volunteer.evidenceQuote}"`;
+    if (rule && rule.category !== "needs_verification" && rule.category !== category) {
+      category = "needs_verification";
+      reason = "ניתוח ה-AI והניתוח מבוסס הכללים סותרים זה את זה — נדרש אימות ידני.";
+    }
+  } else if (rule && rule.category !== "needs_verification") {
+    category = rule.category;
+    reason = rule.reasonHe;
+  }
+  const criteria: Criterion[] = e.criteria.map((c) => {
+    const base = { required: c.required, labelHe: c.labelHe };
+    switch (c.kind) {
+      case "min_gpa":
+      case "min_age":
+      case "max_age":
+      case "discharged_within_years":
+      case "max_income_per_capita":
+        return c.value === null ? { kind: "text", text: c.labelHe, ...base } : { kind: c.kind, value: c.value, ...base };
+      case "academic_year":
+        return { kind: "academic_year", values: c.values.map(Number).filter(Boolean), ...base };
+      case "periphery":
+      case "financial_need":
+      case "first_generation":
+        return { kind: c.kind, ...base };
+      case "text":
+        return { kind: "text", text: c.labelHe, ...base };
+      default:
+        return { kind: c.kind, values: c.values, ...base } as Criterion;
+    }
+  });
+  const essays: FormField[] = e.essayQuestions.map((q, i) => ({ key: `essay_${i + 1}`, labelHe: q, type: "essay", required: true, question: q }));
+  const descriptionNote = notes.length ? `\n\n(הערת מערכת: ${notes.join("; ")})` : "";
+  return {
+    name: e.nameHe,
+    nameOriginal: e.nameOriginal,
+    organization: e.organization,
+    description: e.descriptionHe + descriptionNote,
+    originalLanguage: e.originalLanguage === "other" ? "en" : e.originalLanguage,
+    sourceUrl: e.sourceUrl,
+    applicationUrl: e.applicationUrl,
+    amountMin,
+    amountMax,
+    currency: e.currency || "ILS",
+    amountText: e.amountText,
+    deadline,
+    opensAt: e.opensAt,
+    recurrence: e.recurrence,
+    status: inferStatus(deadline, e.opensAt, e.status),
+    volunteerCategory: category,
+    volunteerHours: category === "required" ? (e.volunteer.hours ?? rule?.hours ?? null) : null,
+    volunteerType: category === "required" ? (e.volunteer.typeHe ?? rule?.type ?? null) : null,
+    volunteerDuration: category === "required" ? e.volunteer.durationHe : null,
+    volunteerLocation: category === "required" ? e.volunteer.locationHe : null,
+    volunteerFlexible: category === "required" ? e.volunteer.flexible : null,
+    volunteerRemote: category === "required" ? e.volunteer.remote : null,
+    classificationReason: reason,
+    criteria,
+    requiredDocuments: e.requiredDocuments,
+    formFields: [...BASIC_FIELDS, ...essays],
+    fieldsOfStudy: e.fieldsOfStudy,
+    institutions: e.institutions,
+    difficulty: e.difficulty,
+    automationSupport: "unknown",
+    sourceConfirmed: Boolean(sourceText),
+    rawText: sourceText?.slice(0, 20_000) ?? null,
+    contentHash: sourceText ? sha256(sourceText) : null,
+    discoverySourceId: sourceId,
+    lastCheckedAt: new Date(),
+  };
+}
+
+export function fromHeuristic(url: string, title: string, text: string, sourceId: string | null): NewScholarship {
+  const h = heuristicExtract(title, text);
+  const vol = classifyVolunteering(text);
+  return {
+    name: h.name,
+    nameOriginal: h.language === "en" ? h.name : null,
+    organization: new URL(url).hostname.replace(/^www\./, ""),
+    description:
+      h.language === "en"
+        ? "המלגה פורסמה באנגלית. לתרגום אוטומטי של התיאור והדרישות לעברית יש להגדיר את שירות ה-AI, או לפתוח את עמוד המקור."
+        : text.slice(0, 600),
+    descriptionOriginal: h.language === "en" ? text.slice(0, 2000) : null,
+    originalLanguage: h.language,
+    sourceUrl: url,
+    applicationUrl: url,
+    amountMax: h.amount,
+    currency: h.currency,
+    amountText: h.amountText,
+    deadline: h.deadline,
+    status: inferStatus(h.deadline, null, "unknown"),
+    volunteerCategory: vol.category,
+    volunteerHours: vol.hours,
+    volunteerType: vol.type,
+    volunteerFlexible: vol.flexible,
+    volunteerRemote: vol.remote,
+    classificationReason: vol.reasonHe,
+    criteria: [{ kind: "text", text: "תנאי הזכאות לא חולצו אוטומטית — יש לקרוא אותם בעמוד המקור", required: true }],
+    requiredDocuments: h.requiredDocuments,
+    formFields: BASIC_FIELDS,
+    difficulty: "medium",
+    automationSupport: "unknown",
+    sourceConfirmed: true,
+    rawText: text.slice(0, 20_000),
+    contentHash: sha256(text),
+    discoverySourceId: sourceId,
+    lastCheckedAt: new Date(),
+  };
+}
+
+const TRACKED: (keyof Scholarship)[] = ["deadline", "amountMin", "amountMax", "volunteerCategory", "criteria", "requiredDocuments", "applicationUrl"];
+const TRACKED_LABEL: Record<string, string> = {
+  deadline: "מועד אחרון",
+  amountMin: "סכום",
+  amountMax: "סכום",
+  volunteerCategory: "דרישת התנדבות",
+  criteria: "תנאי זכאות",
+  requiredDocuments: "מסמכים נדרשים",
+  applicationUrl: "כתובת הגשה",
+};
+
+export async function upsertScholarship(rec: NewScholarship, log?: RunLog): Promise<{ id: string; created: boolean; changed: boolean }> {
+  const candidates = await db.select().from(scholarships).where(eq(scholarships.sourceUrl, rec.sourceUrl));
+  const existing = candidates.find((c) => c.name === rec.name) ?? (candidates.length === 1 ? candidates[0] : undefined);
+  if (!existing) {
+    const [row] = await db.insert(scholarships).values(rec).onConflictDoNothing().returning();
+    if (!row) return { id: "", created: false, changed: false };
+    log?.add(`נוספה מלגה חדשה: ${rec.name}`);
+    return { id: row.id, created: true, changed: false };
+  }
+  const changed = TRACKED.filter((k) => JSON.stringify(existing[k] ?? null) !== JSON.stringify((rec as Record<string, unknown>)[k] ?? null));
+  if (changed.length) {
+    const summary = `עודכנו: ${[...new Set(changed.map((k) => TRACKED_LABEL[k]))].join(", ")}`;
+    await db.insert(scholarshipChanges).values({ scholarshipId: existing.id, summary });
+    log?.add(`שינוי במלגה "${existing.name}": ${summary}`);
+    const affected = await db.select().from(applications).where(eq(applications.scholarshipId, existing.id));
+    for (const a of affected) {
+      await notify({
+        userId: a.userId,
+        priority: "important",
+        type: "requirements_changed",
+        title: `שינוי בדרישות המלגה: ${existing.name}`,
+        body: `${summary}.${existing.verified ? " המלגה סומנה כמאומתת ידנית, ולכן השינוי לא הוחל אוטומטית — יש לבדוק מול המקור." : ""}`,
+        link: `/scholarships/${existing.id}`,
+        dedupeKey: `change:${existing.id}:${sha256(summary + JSON.stringify(rec.deadline) + JSON.stringify(rec.criteria))}`,
+      });
+    }
+  }
+  if (!existing.verified) {
+    const { formFields: _ff, automationSupport: _as, ...rest } = rec;
+    // Keep form analysis results; refresh everything else.
+    await db
+      .update(scholarships)
+      .set({ ...rest, ...(existing.automationSupport === "unknown" ? { formFields: rec.formFields } : {}), updatedAt: new Date(), lastCheckedAt: new Date() })
+      .where(eq(scholarships.id, existing.id));
+  } else {
+    await db.update(scholarships).set({ lastCheckedAt: new Date() }).where(eq(scholarships.id, existing.id));
+  }
+  return { id: existing.id, created: false, changed: changed.length > 0 };
+}
+
+/** Process one URL: fetch, extract (AI or heuristic), upsert. Returns ids of created/updated scholarships. */
+export async function processUrl(url: string, sourceId: string | null, log: RunLog, opts: { skipIfUnchangedHash?: string | null } = {}) {
+  const page = await fetchPage(url);
+  const hash = sha256(page.text);
+  if (opts.skipIfUnchangedHash && opts.skipIfUnchangedHash === hash) {
+    log.add(`ללא שינוי בתוכן: ${url}`);
+    return { hash, created: [] as string[], updated: [] as string[] };
+  }
+  const created: string[] = [];
+  const updated: string[] = [];
+  let records: NewScholarship[];
+  if (aiAvailable()) {
+    try {
+      const extracted = await extractScholarshipsFromText(page.url, page.text);
+      records = extracted.map((e) => fromExtraction({ ...e, sourceUrl: e.sourceUrl?.startsWith("http") ? e.sourceUrl : page.url }, page.text, sourceId));
+      log.add(`חולצו ${records.length} מלגות מ-${url} באמצעות AI`);
+    } catch (err) {
+      log.add(`שגיאת AI (${aiErrorMessage(err)}) — משתמש בחילוץ מבוסס כללים`);
+      records = [fromHeuristic(page.url, page.title, page.text, sourceId)];
+    }
+  } else {
+    records = /מלג|scholarship|grant|מענק/i.test(page.text) ? [fromHeuristic(page.url, page.title, page.text, sourceId)] : [];
+    log.add(`חילוץ מבוסס כללים מ-${url}: ${records.length ? "נמצאה מלגה" : "לא נמצא תוכן מלגה"}`);
+  }
+  for (const r of records) {
+    const res = await upsertScholarship(r, log);
+    if (res.created) created.push(res.id);
+    else if (res.changed) updated.push(res.id);
+  }
+  return { hash, created, updated };
+}
+
+async function runSource(src: DiscoverySource, log: RunLog) {
+  const created: string[] = [];
+  const updated: string[] = [];
+  if (src.kind === "page" && src.url) {
+    const r = await processUrl(src.url, src.id, log, { skipIfUnchangedHash: src.lastContentHash });
+    created.push(...r.created);
+    updated.push(...r.updated);
+    await db.update(discoverySources).set({ lastContentHash: r.hash }).where(eq(discoverySources.id, src.id));
+  } else if (src.kind === "search" && src.query) {
+    if (!aiAvailable()) {
+      log.add(`דילוג על חיפוש "${src.query}" — חיפוש ברשת דורש הגדרת ANTHROPIC_API_KEY`);
+      return { created, updated, status: "דורש הגדרת AI" };
+    }
+    const hits = await searchScholarshipsWeb(src.query);
+    log.add(`חיפוש "${src.query}": ${hits.length} תוצאות`);
+    for (const h of hits.slice(0, 6)) {
+      try {
+        const r = await processUrl(h.url, src.id, log);
+        created.push(...r.created);
+        updated.push(...r.updated);
+      } catch (err) {
+        log.add(`לא ניתן לקרוא את ${h.url}: ${(err as Error).message}`);
+      }
+    }
+  }
+  return { created, updated, status: "הצליח" };
+}
+
+export async function runDiscovery(trigger: "manual" | "scheduled" = "manual", onlySourceId?: string) {
+  const [run] = await db.insert(discoveryRuns).values({ trigger }).returning();
+  const log = new RunLog();
+  const sources = await db
+    .select()
+    .from(discoverySources)
+    .where(onlySourceId ? eq(discoverySources.id, onlySourceId) : eq(discoverySources.enabled, true));
+  log.add(`התחלת סריקה של ${sources.length} מקורות`);
+  const created: string[] = [];
+  const updated: string[] = [];
+  for (const src of sources) {
+    try {
+      const r = await runSource(src, log);
+      created.push(...r.created);
+      updated.push(...r.updated);
+      await db.update(discoverySources).set({ lastRunAt: new Date(), lastStatus: r.status }).where(eq(discoverySources.id, src.id));
+    } catch (err) {
+      const msg = (err as Error).message;
+      log.add(`שגיאה במקור "${src.name}": ${msg}`);
+      await db.update(discoverySources).set({ lastRunAt: new Date(), lastStatus: `שגיאה: ${msg}` }).where(eq(discoverySources.id, src.id));
+    }
+  }
+  await expireClosedScholarships();
+  if (created.length) await notifyNewScholarships(created);
+  log.add(`הסתיים: ${created.length} חדשות, ${updated.length} עודכנו`);
+  await db
+    .update(discoveryRuns)
+    .set({ status: "done", found: created.length + updated.length, created: created.length, updated: updated.length, log: log.lines, finishedAt: new Date() })
+    .where(eq(discoveryRuns.id, run.id));
+  return { runId: run.id, created: created.length, updated: updated.length, log: log.lines };
+}
+
+export async function addScholarshipFromUrl(url: string) {
+  const log = new RunLog();
+  const r = await processUrl(url, null, log);
+  if (r.created.length) await notifyNewScholarships(r.created);
+  return { ...r, log: log.lines };
+}
+
+export async function expireClosedScholarships() {
+  const all = await db.select({ id: scholarships.id, deadline: scholarships.deadline, status: scholarships.status }).from(scholarships);
+  const today = todayIso();
+  const toClose = all.filter((s) => s.deadline && s.deadline < today && s.status !== "closed").map((s) => s.id);
+  if (toClose.length) await db.update(scholarships).set({ status: "closed" }).where(inArray(scholarships.id, toClose));
+}
+
+/** One notification per matching new scholarship (important) plus a single summary for the rest. */
+export async function notifyNewScholarships(ids: string[]) {
+  const rows = await db.select().from(scholarships).where(inArray(scholarships.id, ids));
+  const allUsers = await db.select({ id: users.id }).from(users);
+  for (const u of allUsers) {
+    const profile = await getProfile(u.id);
+    let others = 0;
+    for (const s of rows) {
+      const e = evaluateEligibility(s.criteria, profile);
+      if (e.score >= 60 && !e.hasBlockingUnmet) {
+        await notify({
+          userId: u.id,
+          priority: "important",
+          type: "new_match",
+          title: `נמצאה מלגה מתאימה: ${s.name}`,
+          body: `ציון התאמה משוער: ${e.score}/100. ${e.summaryHe}`,
+          link: `/scholarships/${s.id}`,
+          dedupeKey: `match:${s.id}`,
+        });
+      } else others++;
+    }
+    if (others) {
+      await notify({
+        userId: u.id,
+        priority: "normal",
+        type: "new_scholarships",
+        title: `התגלו ${others} מלגות חדשות`,
+        body: "מלגות חדשות נוספו למאגר. ייתכן שחלקן דורשות השלמת פרטים בפרופיל כדי להעריך התאמה.",
+        link: "/scholarships?sort=new",
+        dedupeKey: `new:${ids.sort().join(",").slice(0, 200)}:${u.id}`,
+      });
+    }
+  }
+}
+
+export async function setSourceEnabled(id: string, enabled: boolean) {
+  await db.update(discoverySources).set({ enabled }).where(and(eq(discoverySources.id, id)));
+}

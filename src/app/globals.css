@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Heebo", "Arial Hebrew", "Segoe UI", Arial, sans-serif;
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dbe6fe;
+  --color-brand-200: #bfd3fe;
+  --color-brand-500: #3b6cf6;
+  --color-brand-600: #2554eb;
+  --color-brand-700: #1d43d8;
+  --color-brand-900: #1e2f7a;
+}
+
+html {
+  font-family: var(--font-sans);
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+/* Keep numbers, emails, URLs and IDs readable inside RTL text. */
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+input[type="date"],
+input[type="email"],
+input[type="tel"],
+input[type="url"],
+input[type="number"] {
+  direction: ltr;
+  text-align: right;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}

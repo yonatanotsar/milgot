@@ -1,0 +1,391 @@
+// End-to-end test of the complete workflow against a fresh test database, using a real browser.
+// Usage: npm run build && npm run test:e2e   (requires PostgreSQL and the milgot_test database)
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { chromium, type Page } from "playwright";
+import { Client } from "pg";
+
+const PORT = 3100;
+const BASE = `http://localhost:${PORT}`;
+const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://milgot:milgot@localhost:5432/milgot_test";
+const OUT = path.resolve("test-results");
+const FIX = path.join(OUT, "fixtures");
+
+const env = {
+  ...process.env,
+  DATABASE_URL: TEST_DB,
+  APP_URL: BASE,
+  STORAGE_DIR: path.join(OUT, "storage"),
+  CRON_SECRET: "e2e-secret",
+  ANTHROPIC_API_KEY: "",
+  SMTP_HOST: "",
+  NODE_ENV: "production" as const,
+};
+
+let failures = 0;
+function check(cond: unknown, msg: string) {
+  if (cond) console.log(`  ✔ ${msg}`);
+  else {
+    failures++;
+    console.error(`  ✘ ${msg}`);
+  }
+}
+
+function sh(cmd: string, args: string[]) {
+  return new Promise<void>((resolve, reject) => {
+    const p = spawn(cmd, args, { env, stdio: "inherit" });
+    p.on("exit", (c) => (c === 0 ? resolve() : reject(new Error(`${cmd} ${args.join(" ")} → ${c}`))));
+  });
+}
+
+/** Minimal valid PDF containing a line of text (to exercise PDF text extraction). */
+function makePdf(text: string): Buffer {
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    null,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  const stream = `BT /F1 14 Tf 72 760 Td (${text}) Tj ET`;
+  objs[3] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, "latin1");
+}
+
+// Latin words allowed in the Hebrew UI: brand / technical terms and official names.
+const ALLOWED_LATIN = new Set(
+  ["DD", "MM", "YYYY", "PDF", "AI", "CAPTCHA", "ANTHROPIC_API_KEY", "SMTP", "JSON", "Word", "MB", "KB", "OCR", "STEM", "Example", "Foundation", "Sample", "Global", "Scholarship", "Shift", "Enter", "http", "https", "US", "DEMO"].map((w) => w.toLowerCase()),
+);
+
+async function englishLeaks(page: Page): Promise<string[]> {
+  const text = await page.evaluate(() => {
+    const clone = document.body.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".ltr, .user-content, script, style, [dir=ltr], input, textarea, select option").forEach((e) => e.remove());
+    return clone.innerText;
+  });
+  const words = text
+    .replace(/\S+@\S+/g, " ")
+    .replace(/https?:\/\/\S+/g, " ")
+    .match(/[A-Za-z][A-Za-z_]+/g) ?? [];
+  return [...new Set(words.filter((w) => !ALLOWED_LATIN.has(w.toLowerCase())))];
+}
+
+async function auditPage(page: Page, label: string) {
+  const leaks = await englishLeaks(page);
+  check(leaks.length === 0, `${label}: הממשק בעברית בלבד${leaks.length ? ` (נמצא: ${leaks.join(", ")})` : ""}`);
+}
+
+/** Clicks a server-action submit button and waits until the action and the following render finish. */
+async function act(page: Page, target: string | ReturnType<Page["locator"]>, timeout = 90_000, before?: () => Promise<void>) {
+  const loc = typeof target === "string" ? page.locator(target).first() : target;
+  for (let attempt = 0; ; attempt++) {
+    await page.waitForLoadState("networkidle");
+    if (before) await before();
+    const posted = page.waitForResponse((r) => r.request().method() === "POST", { timeout: attempt < 2 ? 8000 : timeout });
+    await loc.click();
+    try {
+      // The first response may arrive quickly while the action keeps running; wait for the full round-trip.
+      await posted;
+      break;
+    } catch (e) {
+      if (attempt >= 2) throw e; // a re-render may have reset the form; retry
+    }
+  }
+  await page.waitForLoadState("networkidle", { timeout });
+  await page.waitForTimeout(250);
+}
+
+/** Ticks the confirmation checkbox(es) of a form and submits it. */
+async function confirmAndAct(page: Page, form: ReturnType<Page["locator"]>, checkbox = "input[name=confirm]") {
+  await act(page, form.locator("button[type=submit]"), 90_000, async () => {
+    await form.locator(checkbox).check();
+  });
+}
+
+async function flash(page: Page) {
+  return (await page.locator("[role=status], [role=alert]").allInnerTexts()).join(" | ");
+}
+
+async function main() {
+  await rm(OUT, { recursive: true, force: true });
+  await mkdir(FIX, { recursive: true });
+  // Fixtures
+  await writeFile(path.join(FIX, "transcript.pdf"), makePdf("Transcript - average 88"));
+  await writeFile(path.join(FIX, "student.txt"), "אישור לימודים לשנת תשפ״ז");
+  await writeFile(path.join(FIX, "income.txt"), "אישור הכנסות משק בית");
+
+  console.log("• איפוס מסד נתוני הבדיקה");
+  const c = new Client({ connectionString: TEST_DB });
+  await c.connect();
+  await c.query("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; DROP SCHEMA IF EXISTS drizzle CASCADE;");
+  await c.end();
+  await sh("npx", ["tsx", "scripts/migrate.ts"]);
+  await sh("npx", ["tsx", "scripts/seed.ts"]);
+
+  console.log("• הפעלת השרת");
+  const server: ChildProcess = spawn("npx", ["next", "start", "-p", String(PORT)], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  let serverLog = "";
+  server.stdout?.on("data", (d) => (serverLog += d));
+  server.stderr?.on("data", (d) => (serverLog += d));
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(`${BASE}/api/health`)).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 500));
+  }
+
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ locale: "he-IL", viewport: { width: 1366, height: 900 } });
+  page.setDefaultTimeout(30_000);
+  try {
+    console.log("\n1. הרשמה והתחברות");
+    await page.goto(`${BASE}/`);
+    check(page.url().includes("/login"), "משתמש לא מחובר מופנה למסך ההתחברות");
+    check((await page.getAttribute("html", "dir")) === "rtl" && (await page.getAttribute("html", "lang")) === "he", "המסמך מוגדר RTL ועברית");
+    await auditPage(page, "מסך התחברות");
+    await page.goto(`${BASE}/register`);
+    await page.fill("#name", "נועה ישראלי");
+    await page.fill("#email", "noa@example.com");
+    await page.fill("#password", "Sisma-Ar0ka!");
+    await page.fill("#password2", "Sisma-Ar0ka!");
+    await page.click("button[type=submit]");
+    await page.waitForURL(/\/profile/);
+    check(true, "ההרשמה הצליחה והמשתמש הועבר לפרופיל");
+
+    console.log("\n2. פרופיל אישי (הזנה חד־פעמית)");
+    const fill: Record<string, string> = {
+      idNumber: "123456782",
+      dateOfBirth: "10/03/2001",
+      phone: "0501234567",
+      address: "הרצל 1",
+      city: "באר שבע",
+      country: "ישראל",
+      citizenship: "ישראלית",
+      institution: "אוניברסיטת בן-גוריון",
+      fieldOfStudy: "מדעי המחשב",
+      academicYear: "2",
+      gpa: "88",
+      dischargeDate: "01/06/2024",
+      householdSize: "4",
+      monthlyHouseholdIncome: "11000",
+      goals: "להשתלב בפיתוח טכנולוגיות רפואיות ולהמשיך לתואר שני.",
+      achievements: "רשימת דיקן בשנה א׳.",
+      volunteerExperience: "שנתיים של חונכות נוער בשכונה.",
+    };
+    for (const [k, v] of Object.entries(fill)) await page.fill(`#${k}`, v);
+    await page.selectOption("#degree", "bachelor");
+    await page.selectOption("#serviceType", "combat");
+    await page.selectOption("#socioeconomicStatus", "low");
+    await page.selectOption("#residesInPeriphery", "yes");
+    await page.selectOption("#volunteerPreference", "depends");
+    await act(page, "text=שמירת הפרופיל");
+    check((await flash(page)).includes("הפרופיל נשמר"), "הפרופיל נשמר");
+    check((await page.inputValue("#dateOfBirth")) === "10/03/2001", "תאריך מוצג בפורמט DD/MM/YYYY");
+    const dbc = new Client({ connectionString: TEST_DB });
+    await dbc.connect();
+    const enc = (await dbc.query("select encrypted_data, data from profiles")).rows[0];
+    check(enc.encrypted_data && !String(enc.encrypted_data).includes("123456782") && !JSON.stringify(enc.data).includes("123456782"), "מספר ת״ז נשמר מוצפן במסד הנתונים");
+    await auditPage(page, "פרופיל");
+
+    console.log("\n3. מסמכים");
+    for (const [type, file] of [
+      ["transcript", "transcript.pdf"],
+      ["student_confirmation", "student.txt"],
+    ]) {
+      await page.goto(`${BASE}/documents`);
+      await page.selectOption("#type", type);
+      await page.setInputFiles("#file", path.join(FIX, file));
+      await act(page, "#upload button[type=submit]");
+    }
+    check((await page.locator("text=הועלה – ממתין לאימות").count()) === 2, "שני מסמכים הועלו וממתינים לאימות (לא אומתו אוטומטית)");
+    check((await page.locator("text=טקסט שחולץ").count()) >= 1, "חולץ טקסט מקובץ PDF");
+    const files = await dbc.query("select storage_path from documents");
+    const { readFile } = await import("node:fs/promises");
+    const raw = await readFile(files.rows[0].storage_path);
+    check(!raw.toString("latin1").includes("%PDF") && !raw.toString("utf8").includes("אישור לימודים"), "הקבצים נשמרים מוצפנים בדיסק");
+    for (let i = 0; i < 2; i++) {
+      await confirmAndAct(page, page.locator("form:has(input[name=decision][value=verify])").first());
+    }
+    check((await page.locator("text=אומת").count()) >= 2, "המסמכים אומתו על ידי המשתמש");
+    await auditPage(page, "מסמכים");
+
+    console.log("\n4. מלגות, סיווג התנדבות וחיפוש דו־לשוני");
+    await page.goto(`${BASE}/scholarships`);
+    check(await page.locator("#none h2").isVisible(), "מקטע 'מלגות ללא התנדבות' מוצג");
+    check(await page.locator("#required h2").isVisible(), "מקטע 'מלגות עם התנדבות' מוצג בנפרד");
+    const noneTxt = await page.locator("#none").innerText();
+    const reqTxt = await page.locator("#required").innerText();
+    const verTxt = await page.locator("#verify").innerText();
+    check(noneTxt.includes("מלגת הצטיינות אקדמית") && !noneTxt.includes("מעורבות חברתית"), "מלגה ללא התנדבות לא מעורבבת עם מלגה עם התנדבות");
+    check(reqTxt.includes("מעורבות חברתית") && reqTxt.includes("120 שעות"), "מלגה עם התנדבות מציגה שעות נדרשות");
+    check(verTxt.includes("מהפריפריה"), "מלגה עם ניסוח לא ברור סווגה 'דורש אימות'");
+    check(!noneTxt.includes("לרפואה"), "מלגה שהמועד שלה עבר אינה מוצגת כברירת מחדל");
+    await auditPage(page, "מלגות");
+    await page.goto(`${BASE}/scholarships?q=discharged+soldiers`);
+    check((await page.locator("text=מלגה לחיילים משוחררים").count()) > 0 && (await page.locator("text=מלגת הצטיינות אקדמית").count()) === 0, "חיפוש באנגלית מוצא מלגה בעברית");
+    await page.goto(`${BASE}/scholarships?q=הנדסה`);
+    check((await page.locator("text=מלגת STEM בינלאומית").count()) > 0, "חיפוש בעברית מוצא מלגה שפורסמה באנגלית");
+    await page.goto(`${BASE}/scholarships?minScore=75&volunteer=none`);
+    check((await page.locator("text=מלגה לחיילים משוחררים").count()) > 0, "סינון לפי ציון התאמה וקטגוריית התנדבות");
+
+    console.log("\n5. התאמה ואוטומציה — מלגת הצטיינות");
+    await page.goto(`${BASE}/scholarships`);
+    await page.locator("a", { hasText: "מלגת הצטיינות אקדמית" }).first().click();
+    await page.waitForURL(/\/scholarships\/[0-9a-f-]{36}/);
+    const exUrl = page.url().split("?")[0];
+    check((await page.locator("text=אינו מבטיח קבלת המלגה").count()) > 0, "ציון התאמה מוצג ללא הבטחה");
+    check((await page.locator("text=הממוצע שלך (88) עומד בדרישת המינימום (85)").count()) > 0, "הסבר מדוע עומד/ת בתנאי");
+    await act(page, "button:has-text('ניתוח טופס ההגשה')");
+    check((await flash(page)).includes("ניתן למלא ולהגיש אוטומטית"), "ניתוח הטופס הרשמי זיהה שדות ואפשרות להגשה אוטומטית");
+    await page.click("main button:has-text('הגשת בקשה')");
+    await page.waitForURL(/\/applications\//);
+    const appUrl = page.url().split("?")[0];
+    const body = await page.innerText("main");
+    check(body.includes("נועה ישראלי") && body.includes("123456782") && body.includes("אוניברסיטת בן-גוריון"), "שדות מולאו אוטומטית מהפרופיל");
+    check(body.includes("transcript.pdf"), "מסמך מאומת צורף אוטומטית");
+    check(body.includes("טיוטה ממתינה לאישור") && body.includes("[להשלמה"), "נוצרה טיוטה לשאלה הפתוחה עם סימון מידע להשלמה (ללא המצאה)");
+    check(body.includes("אני מצהיר/ה שכל הפרטים נכונים"), "הצהרה לא סומנה אוטומטית");
+    await auditPage(page, "בקשה");
+    // Try approving the draft with placeholders — must be refused.
+    const essayForm = page.locator("form:has(input[name=fieldKey][value^=f]):has(textarea)").first();
+    await act(page, essayForm.locator("button[type=submit]"));
+    check((await flash(page)).includes("[להשלמה]"), "לא ניתן לאשר טיוטה עם חלקים חסרים");
+    await page.locator("form:has(textarea) textarea").first().fill("אני סטודנטית למדעי המחשב באוניברסיטת בן-גוריון, ומטרתי להשתלב בפיתוח טכנולוגיות רפואיות.");
+    await act(page, page.locator("form:has(textarea) button[type=submit]").first());
+    // Declaration checkbox
+    const declare = page.locator("li.py-3", { hasText: "אני מצהיר/ה שכל הפרטים נכונים" });
+    await declare.locator("summary").click();
+    await confirmAndAct(page, declare.locator("form"), "input[type=checkbox][name=value]");
+    check((await page.innerText("main")).includes("ממתינה לאישורי"), "הבקשה מלאה וממתינה לאישור המשתמש");
+    check((await page.locator("text=100%").count()) > 0, "הבקשה הושלמה ב-100%");
+    await confirmAndAct(page, page.locator("#submit form"));
+    const f5 = await flash(page);
+    check(f5.includes("הוגשה בהצלחה"), `הגשה אוטומטית לאחר אישור מפורש (${f5.slice(0, 80)})`);
+    const sub = await dbc.query("select payload from demo_submissions where form_slug='sample-excellence'");
+    const pl = sub.rows[0]?.payload ?? {};
+    check(pl.full_name === "נועה ישראלי" && pl.tz === "123456782" && pl.grades?.fileName && pl.declare === "on", "האתר החיצוני קיבל את הנתונים והקבצים הנכונים");
+    check((await page.innerText("main")).includes("DEMO-"), "מספר האסמכתא מהאתר נשמר");
+    // Duplicate prevention
+    await page.goto(exUrl);
+    check((await page.locator("main >> text=מעבר לבקשה").count()) > 0, "במלגה שכבר הוגשה מוצג קישור לבקשה הקיימת במקום כפתור הגשה חדש");
+    const dup = await dbc.query("select count(*)::int as n from applications");
+    check(dup.rows[0].n === 1, "אין כפילות בבקשות");
+
+    console.log("\n6. אתר עם CAPTCHA — הגשה ידנית מודרכת");
+    await page.goto(`${BASE}/scholarships?q=פריפריה`);
+    await page.locator("a", { hasText: "מלגה לסטודנטים מהפריפריה" }).first().click();
+    await act(page, "button:has-text('ניתוח טופס ההגשה')");
+    check((await flash(page)).includes("CAPTCHA"), "זוהה CAPTCHA והמערכת אינה עוקפת אותו");
+    await page.click("main button:has-text('הגשת בקשה')");
+    await page.waitForURL(/\/applications\//);
+    check(await page.locator("#manual").isVisible(), "מוצגות הנחיות להגשה ידנית מודרכת עם קישור ישיר");
+    check((await page.innerText("main")).includes("תעודת זהות (כולל ספח)"), "זוהה מסמך חסר (ת״ז)");
+
+    console.log("\n7. אישור מראש להגשה אוטומטית — מלגת מעורבות חברתית");
+    await page.goto(`${BASE}/scholarships?volunteer=required`);
+    await page.locator("a", { hasText: "מלגת מעורבות חברתית בקהילה" }).first().click();
+    await act(page, "button:has-text('ניתוח טופס ההגשה')");
+    await page.click("main button:has-text('הגשת בקשה')");
+    await page.waitForURL(/\/applications\//);
+    const commUrl = page.url().split("?")[0];
+    check((await page.innerText("main")).includes("מסמכי הכנסה"), "זוהה מסמך חסר: מסמכי הכנסה");
+    await confirmAndAct(page, page.locator("form:has(input[name=authorize][value=yes])"));
+    check((await page.innerText("main")).includes("אישרת הגשה אוטומטית"), "ניתן אישור מפורש להגשה אוטומטית לבקשה זו בלבד");
+    check((await page.innerText("main")).includes("חסר מידע"), "הבקשה לא הוגשה כי חסר מידע");
+
+    console.log("\n8. מרכז המידע החסר");
+    await page.goto(`${BASE}/missing`);
+    const missingTxt = await page.innerText("main");
+    check(missingTxt.includes("מסמכי הכנסה") && missingTxt.includes("תעודת זהות"), "מרכז המידע החסר מרכז את כל החוסרים");
+    check((missingTxt.match(/אישור לימודים/g) ?? []).length === 0, "מסמך שכבר קיים אינו מתבקש");
+    await auditPage(page, "מידע חסר");
+    // Upload the income document once → all applications update; then approve the draft → auto-submit.
+    await page.goto(`${BASE}/documents?type=income_documents&back=${encodeURIComponent(commUrl.replace(BASE, ""))}`);
+    await page.setInputFiles("#file", path.join(FIX, "income.txt"));
+    await act(page, "#upload button[type=submit]");
+    await confirmAndAct(page, page.locator("form:has(input[name=decision][value=verify])").first());
+    const textarea = page.locator("form:has(textarea) textarea").first();
+    await textarea.fill("בחרתי להתנדב בקהילה כי במשך שנתיים חנכתי בני נוער בשכונה וראיתי את ההשפעה.");
+    await act(page, page.locator("form:has(textarea) button[type=submit]").first());
+    let commBody = await page.innerText("main");
+    if (!commBody.includes("הבקשה הוגשה")) {
+      // The community form also has a declaration checkbox which only the user may tick.
+      const d2 = page.locator("li.py-3", { hasText: "אני מצהיר/ה שכל הפרטים נכונים" });
+      check(await d2.isVisible(), "הצהרה דורשת סימון אישי של המשתמש לפני הגשה אוטומטית");
+      await d2.locator("summary").click();
+      await confirmAndAct(page, d2.locator("form"), "input[type=checkbox][name=value]");
+      commBody = await page.innerText("main");
+    }
+    check(commBody.includes("הבקשה הוגשה") && commBody.includes("על סמך אישורך המוקדם"), "ההגשה האוטומטית בוצעה רק לאחר שהכול הושלם ואומת");
+
+    console.log("\n9. התראות ומעקב מועדים");
+    const cron = await fetch(`${BASE}/api/cron?job=deadlines&secret=e2e-secret`);
+    check(cron.ok, "משימת בדיקת המועדים רצה");
+    check((await fetch(`${BASE}/api/cron?job=deadlines&secret=wrong`)).status === 401, "משימות מתוזמנות מוגנות בסוד");
+    await page.goto(`${BASE}/notifications`);
+    const nt = await page.innerText("main");
+    check(nt.includes("קריטי") && nt.includes("מלגה מתאימה נסגרת בעוד 5 ימים"), "התראה קריטית על מלגה מתאימה שנסגרת בקרוב");
+    check(nt.includes("הבקשה הוגשה בהצלחה"), "התראה על הגשה מוצלחת");
+    check(nt.includes("חסר מידע לבקשה"), "התראה על מידע חסר");
+    await auditPage(page, "התראות");
+
+    console.log("\n10. לוח בקרה, עוזר אישי ומסכים נוספים");
+    await page.goto(`${BASE}/dashboard`);
+    const dash = await page.innerText("main");
+    check(dash.includes("מלגות ללא התנדבות") && dash.includes("מלגות עם התנדבות") && dash.includes("פוטנציאל מימון"), "לוח הבקרה מציג את כל המדדים");
+    check(/₪/.test(dash), "סכומים מוצגים בשקלים");
+    await auditPage(page, "לוח בקרה");
+    await page.screenshot({ path: path.join(OUT, "dashboard-desktop.png"), fullPage: true });
+    await page.goto(`${BASE}/assistant`);
+    await page.fill("textarea", "מה המשימות שלי?");
+    await page.click("button:has-text('שליחה')");
+    await page.waitForSelector("text=המשימות הפתוחות שלך", { timeout: 20_000 });
+    check(true, "העוזר האישי עונה בעברית (מצב בסיסי)");
+    await auditPage(page, "עוזר אישי");
+    for (const p of ["/applications", "/discovery", "/settings", "/scholarships/new"]) {
+      await page.goto(`${BASE}${p}`);
+      await auditPage(page, p);
+    }
+    await page.goto(appUrl);
+    await auditPage(page, "בקשה שהוגשה");
+    await page.screenshot({ path: path.join(OUT, "application-desktop.png"), fullPage: true });
+
+    console.log("\n11. תצוגת טלפון");
+    const mobile = await browser.newPage({ ...(await import("playwright")).devices["iPhone 13"], locale: "he-IL" });
+    await mobile.context().addCookies(await page.context().cookies());
+    await mobile.goto(`${BASE}/dashboard`);
+    const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    check(overflow <= 1, `אין גלילה אופקית בטלפון (${overflow}px)`);
+    await mobile.click("summary:has-text('מלגות')");
+    check(await mobile.locator("header nav a:has-text('הפרופיל שלי')").isVisible(), "תפריט הניווט נפתח בטלפון");
+    await mobile.screenshot({ path: path.join(OUT, "dashboard-mobile.png"), fullPage: true });
+    await mobile.goto(`${BASE}/scholarships`);
+    await mobile.screenshot({ path: path.join(OUT, "scholarships-mobile.png") });
+
+    await dbc.end();
+  } catch (e) {
+    failures++;
+    console.error("✘ הבדיקה נעצרה:", e);
+    await page.screenshot({ path: path.join(OUT, "failure.png"), fullPage: true }).catch(() => undefined);
+    console.error(serverLog.slice(-3000));
+  } finally {
+    await browser.close();
+    try {
+      process.kill(-server.pid!, "SIGTERM"); // whole process group (npx + next-server)
+    } catch {}
+  }
+  console.log(failures ? `\n✘ ${failures} בדיקות נכשלו` : "\n✔ כל בדיקות הקצה לקצה עברו");
+  process.exit(failures ? 1 : 0);
+}
+
+main();

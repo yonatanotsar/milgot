@@ -1,0 +1,90 @@
+// Polite page fetching: identifies itself, honours robots.txt, times out, and converts HTML to plain text.
+
+const UA = "MilgotAssistant/0.1 (personal scholarship discovery; respects robots.txt)";
+
+const robotsCache = new Map<string, { disallow: string[]; at: number }>();
+
+async function robotsAllows(url: URL): Promise<boolean> {
+  const key = url.origin;
+  let entry = robotsCache.get(key);
+  if (!entry || Date.now() - entry.at > 6 * 3600_000) {
+    const disallow: string[] = [];
+    try {
+      const res = await fetch(`${url.origin}/robots.txt`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+      if (res.ok) {
+        let applies = false;
+        for (const line of (await res.text()).split(/\r?\n/)) {
+          const [k, ...rest] = line.split(":");
+          const v = rest.join(":").trim();
+          if (/^user-agent$/i.test(k.trim())) applies = v === "*" || /milgot/i.test(v);
+          else if (applies && /^disallow$/i.test(k.trim()) && v) disallow.push(v);
+        }
+      }
+    } catch {
+      // robots.txt unreachable: proceed (standard crawler behaviour)
+    }
+    entry = { disallow, at: Date.now() };
+    robotsCache.set(key, entry);
+  }
+  return !entry.disallow.some((d) => url.pathname.startsWith(d));
+}
+
+export interface FetchedPage {
+  url: string;
+  title: string;
+  text: string;
+  html: string;
+}
+
+export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new Error("כתובת לא תקינה");
+  }
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("נתמכות רק כתובות http/https");
+  if (!(await robotsAllows(url))) throw new Error("האתר אינו מתיר גישה אוטומטית לעמוד זה (robots.txt)");
+  const res = await fetch(url, {
+    headers: { "User-Agent": UA, "Accept-Language": "he,en;q=0.8" },
+    redirect: "follow",
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`האתר החזיר שגיאה ${res.status}`);
+  const type = res.headers.get("content-type") ?? "";
+  if (!/text\/html|text\/plain|application\/xhtml/.test(type)) throw new Error(`סוג תוכן לא נתמך: ${type}`);
+  const html = (await res.text()).slice(0, 2_000_000);
+  return { url: res.url || url.toString(), title: extractTitle(html), text: htmlToText(html), html };
+}
+
+export function extractTitle(html: string): string {
+  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1];
+  const t = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+  return decodeEntities((h1 ?? t ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+export function htmlToText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<(script|style|noscript|svg|nav|footer|header)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n")
+    .trim()
+    .slice(0, 60_000);
+}
+
+function decodeEntities(s: string) {
+  return s
+    .replace(/&nbsp;/g, " ")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&amp;/g, "&");
+}

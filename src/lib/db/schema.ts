@@ -1,0 +1,259 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { Answer, Criterion, FormField, MissingItem } from "../types";
+
+const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export const users = pgTable("users", {
+  id: id(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  displayName: text("display_name").notNull().default(""),
+  emailNotifications: boolean("email_notifications").notNull().default(true),
+  /** Minimum priority that also goes out by email. */
+  emailMinPriority: text("email_min_priority").notNull().default("important"),
+  failedLogins: integer("failed_logins").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+/** One row per user. Non-sensitive fields are stored as JSON; sensitive ones are AES-256-GCM encrypted. */
+export const profiles = pgTable("profiles", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  data: jsonb("data").$type<Record<string, string>>().notNull().default({}),
+  encryptedData: text("encrypted_data"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    storagePath: text("storage_path").notNull(),
+    sha256: text("sha256").notNull(),
+    status: text("status").notNull().default("uploaded"),
+    /** Encrypted text extracted by PDF parsing / OCR. Never treated as verified on its own. */
+    extractedText: text("extracted_text"),
+    extractionMethod: text("extraction_method"),
+    notes: text("notes"),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    validUntil: date("valid_until"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("documents_user_idx").on(t.userId)],
+);
+
+export const discoverySources = pgTable("discovery_sources", {
+  id: id(),
+  name: text("name").notNull(),
+  /** "page" = fetch a URL; "search" = web search query via Claude. */
+  kind: text("kind").notNull(),
+  url: text("url"),
+  query: text("query"),
+  language: text("language").notNull().default("he"),
+  enabled: boolean("enabled").notNull().default(true),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastStatus: text("last_status"),
+  lastContentHash: text("last_content_hash"),
+  createdAt: createdAt(),
+});
+
+export const scholarships = pgTable(
+  "scholarships",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    nameOriginal: text("name_original"),
+    organization: text("organization").notNull().default(""),
+    description: text("description").notNull().default(""),
+    descriptionOriginal: text("description_original"),
+    originalLanguage: text("original_language").notNull().default("he"),
+    sourceUrl: text("source_url").notNull(),
+    applicationUrl: text("application_url"),
+    amountMin: integer("amount_min"),
+    amountMax: integer("amount_max"),
+    currency: text("currency").notNull().default("ILS"),
+    amountText: text("amount_text"),
+    deadline: date("deadline"),
+    opensAt: date("opens_at"),
+    recurrence: text("recurrence"),
+    status: text("status").notNull().default("unknown"),
+    volunteerCategory: text("volunteer_category").notNull().default("needs_verification"),
+    volunteerHours: integer("volunteer_hours"),
+    volunteerType: text("volunteer_type"),
+    volunteerDuration: text("volunteer_duration"),
+    volunteerLocation: text("volunteer_location"),
+    volunteerFlexible: boolean("volunteer_flexible"),
+    volunteerRemote: boolean("volunteer_remote"),
+    classificationReason: text("classification_reason"),
+    criteria: jsonb("criteria").$type<Criterion[]>().notNull().default([]),
+    requiredDocuments: jsonb("required_documents").$type<string[]>().notNull().default([]),
+    formFields: jsonb("form_fields").$type<FormField[]>().notNull().default([]),
+    fieldsOfStudy: jsonb("fields_of_study").$type<string[]>().notNull().default([]),
+    institutions: jsonb("institutions").$type<string[]>().notNull().default([]),
+    difficulty: text("difficulty").notNull().default("medium"),
+    automationSupport: text("automation_support").notNull().default("unknown"),
+    automationNote: text("automation_note"),
+    submitSelector: text("submit_selector"),
+    successText: text("success_text"),
+    isSample: boolean("is_sample").notNull().default(false),
+    /** True only after a person reviewed the record against the official source. */
+    verified: boolean("verified").notNull().default(false),
+    /** True when key facts were confirmed to appear in the fetched source text. */
+    sourceConfirmed: boolean("source_confirmed").notNull().default(false),
+    rawText: text("raw_text"),
+    contentHash: text("content_hash"),
+    discoverySourceId: uuid("discovery_source_id").references(() => discoverySources.id, { onDelete: "set null" }),
+    discoveredAt: timestamp("discovered_at", { withTimezone: true }).notNull().defaultNow(),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("scholarships_source_url_name_idx").on(t.sourceUrl, t.name)],
+);
+
+export const scholarshipChanges = pgTable("scholarship_changes", {
+  id: id(),
+  scholarshipId: uuid("scholarship_id")
+    .notNull()
+    .references(() => scholarships.id, { onDelete: "cascade" }),
+  summary: text("summary").notNull(),
+  createdAt: createdAt(),
+});
+
+export const discoveryRuns = pgTable("discovery_runs", {
+  id: id(),
+  trigger: text("trigger").notNull().default("manual"),
+  status: text("status").notNull().default("running"),
+  found: integer("found").notNull().default(0),
+  created: integer("created").notNull().default(0),
+  updated: integer("updated").notNull().default(0),
+  log: jsonb("log").$type<string[]>().notNull().default([]),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+export const applications = pgTable(
+  "applications",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    scholarshipId: uuid("scholarship_id")
+      .notNull()
+      .references(() => scholarships.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("discovered"),
+    eligibilityScore: integer("eligibility_score"),
+    answers: jsonb("answers").$type<Record<string, Answer>>().notNull().default({}),
+    missing: jsonb("missing").$type<MissingItem[]>().notNull().default([]),
+    completion: integer("completion").notNull().default(0),
+    autoSubmitAuthorized: boolean("auto_submit_authorized").notNull().default(false),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    submissionMethod: text("submission_method"),
+    submissionReference: text("submission_reference"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Prevents duplicate applications to the same scholarship.
+  (t) => [uniqueIndex("applications_user_scholarship_idx").on(t.userId, t.scholarshipId)],
+);
+
+export const applicationEvents = pgTable(
+  "application_events",
+  {
+    id: id(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
+    actor: text("actor").notNull(),
+    type: text("type").notNull(),
+    message: text("message").notNull(),
+    fromStatus: text("from_status"),
+    toStatus: text("to_status"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("application_events_app_idx").on(t.applicationId)],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    priority: text("priority").notNull().default("normal"),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    link: text("link"),
+    read: boolean("read").notNull().default(false),
+    dedupeKey: text("dedupe_key"),
+    emailStatus: text("email_status"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("notifications_dedupe_idx").on(t.userId, t.dedupeKey), index("notifications_user_idx").on(t.userId)],
+);
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: id(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    entity: text("entity"),
+    entityId: text("entity_id"),
+    details: jsonb("details").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_logs_user_idx").on(t.userId)],
+);
+
+export const assistantMessages = pgTable("assistant_messages", {
+  id: id(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  createdAt: createdAt(),
+});
+
+/** Submissions received by the built-in sample application forms (used for testing automation end-to-end). */
+export const demoSubmissions = pgTable("demo_submissions", {
+  id: id(),
+  formSlug: text("form_slug").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  createdAt: createdAt(),
+});
+
+export type User = typeof users.$inferSelect;
+export type Scholarship = typeof scholarships.$inferSelect;
+export type NewScholarship = typeof scholarships.$inferInsert;
+export type Application = typeof applications.$inferSelect;
+export type DocumentRow = typeof documents.$inferSelect;
+export type Notification = typeof notifications.$inferSelect;
+export type DiscoverySource = typeof discoverySources.$inferSelect;
