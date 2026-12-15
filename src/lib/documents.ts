@@ -1,6 +1,6 @@
 // Encrypted document storage and text extraction.
 // Extracted text is stored (encrypted) as a helper only: a document counts as "verified" solely when the user confirms it.
-import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
+import { readFile, writeFile, unlink } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
@@ -8,10 +8,10 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "./db";
-import { documents, type DocumentRow } from "./db/schema";
+import { documentContents, documents, type DocumentRow } from "./db/schema";
 import { decryptBuffer, decryptString, encryptBuffer, encryptString, sha256 } from "./crypto";
-import { env } from "./env";
 import { DOCUMENT_TYPES } from "./i18n/he";
+import { enqueue, queueMode } from "./automation/queue";
 
 const run = promisify(execFile);
 
@@ -26,20 +26,14 @@ export const ALLOWED_MIME = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
 
-function userDir(userId: string) {
-  return path.resolve(env.storageDir, userId);
-}
-
 export async function storeDocument(userId: string, input: { type: string; fileName: string; mimeType: string; data: Buffer; notes?: string }) {
   if (!DOCUMENT_TYPES[input.type]) throw new Error("סוג מסמך לא מוכר");
   if (input.data.length === 0) throw new Error("הקובץ ריק");
   if (input.data.length > MAX_UPLOAD_BYTES) throw new Error("הקובץ גדול מדי (מקסימום 15MB)");
   if (!ALLOWED_MIME.has(input.mimeType)) throw new Error("סוג הקובץ אינו נתמך. ניתן להעלות PDF, תמונה, Word או טקסט");
-  const dir = userDir(userId);
-  await mkdir(dir, { recursive: true });
-  const file = path.join(dir, `${randomUUID()}.bin`);
-  await writeFile(file, encryptBuffer(input.data), { mode: 0o600 });
-  const { text, method } = await extractText(input.data, input.mimeType);
+  // OCR needs the tesseract binary; in queue mode it runs in the background runner instead of the web server.
+  const deferOcr = queueMode() && input.mimeType.startsWith("image/");
+  const { text, method } = deferOcr ? { text: null, method: "ocr-pending" } : await extractText(input.data, input.mimeType);
   const [row] = await db
     .insert(documents)
     .values({
@@ -48,7 +42,6 @@ export async function storeDocument(userId: string, input: { type: string; fileN
       fileName: input.fileName.slice(0, 200),
       mimeType: input.mimeType,
       size: input.data.length,
-      storagePath: file,
       sha256: sha256(input.data),
       status: "uploaded",
       extractedText: text ? encryptString(text.slice(0, 50_000)) : null,
@@ -56,20 +49,39 @@ export async function storeDocument(userId: string, input: { type: string; fileN
       notes: input.notes,
     })
     .returning();
+  await db.insert(documentContents).values({ documentId: row.id, content: encryptBuffer(input.data) });
+  if (deferOcr) await enqueue("ocr", row.id, userId);
   return row;
+}
+
+/** Runs OCR for a stored image document (called by the background runner). */
+export async function ocrStoredDocument(id: string) {
+  const row = await db.query.documents.findFirst({ where: eq(documents.id, id) });
+  if (!row) return;
+  const { text, method } = await ocrImage(await rawContent(row));
+  await db
+    .update(documents)
+    .set({ extractedText: text ? encryptString(text.slice(0, 50_000)) : null, extractionMethod: method })
+    .where(eq(documents.id, id));
+}
+
+async function rawContent(row: DocumentRow): Promise<Buffer> {
+  const blob = await db.query.documentContents.findFirst({ where: eq(documentContents.documentId, row.id) });
+  if (blob) return decryptBuffer(Buffer.from(blob.content));
+  if (row.storagePath) return decryptBuffer(await readFile(row.storagePath));
+  throw new Error("תוכן המסמך לא נמצא");
 }
 
 export async function readDocument(userId: string, id: string): Promise<{ row: DocumentRow; data: Buffer } | null> {
   const row = await db.query.documents.findFirst({ where: and(eq(documents.id, id), eq(documents.userId, userId)) });
   if (!row) return null;
-  const data = decryptBuffer(await readFile(row.storagePath));
-  return { row, data };
+  return { row, data: await rawContent(row) };
 }
 
 export async function deleteDocument(userId: string, id: string) {
   const row = await db.query.documents.findFirst({ where: and(eq(documents.id, id), eq(documents.userId, userId)) });
   if (!row) return;
-  await unlink(row.storagePath).catch(() => undefined);
+  if (row.storagePath) await unlink(row.storagePath).catch(() => undefined);
   await db.delete(documents).where(eq(documents.id, id));
 }
 

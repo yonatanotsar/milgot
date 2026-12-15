@@ -82,7 +82,9 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                   </details>
                 ) : (
                   <p className="mt-2 text-xs text-slate-500">
-                    {d.extractionMethod === "ocr-unavailable"
+                    {d.extractionMethod === "ocr-pending"
+                      ? "זיהוי התווים (OCR) בתור ויסתיים בדקות הקרובות."
+                      : d.extractionMethod === "ocr-unavailable"
                       ? "זיהוי תווים (OCR) אינו מותקן בשרת — לא חולץ טקסט."
                       : d.extractionMethod?.startsWith("pdf-scanned")
                         ? "קובץ PDF סרוק ללא שכבת טקסט."

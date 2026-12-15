@@ -1,0 +1,43 @@
+# Render Blueprint (free plan): the web app. Browser automation runs in GitHub Actions
+# (.github/workflows/automation.yml), so the web server only queues it (AUTOMATION_MODE=queue).
+services:
+  - type: web
+    name: milgot
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: AUTOMATION_MODE
+        value: queue
+      - key: GITHUB_REPOSITORY
+        value: yonatanotsar/milgot
+      - key: DATABASE_URL
+        sync: false
+      - key: ENCRYPTION_KEY
+        generateValue: true # random 256-bit base64 — copy it to the GitHub secret and keep a backup!
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: APP_URL
+        sync: false
+      - key: GITHUB_DISPATCH_TOKEN
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false

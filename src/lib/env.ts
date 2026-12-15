@@ -37,6 +37,16 @@ export const env = {
   get allowRegistration() {
     return (process.env.ALLOW_REGISTRATION ?? "true") !== "false";
   },
+  /** "inline" (default): browser automation and OCR run inside the web server. "queue": they run in the background runner. */
+  get automationMode(): "inline" | "queue" {
+    return process.env.MILGOT_RUNNER === "1" ? "inline" : process.env.AUTOMATION_MODE === "queue" ? "queue" : "inline";
+  },
+  /** Optional: lets the app start the GitHub Actions runner immediately after queueing work. */
+  get githubDispatch() {
+    const token = process.env.GITHUB_DISPATCH_TOKEN;
+    const repo = process.env.GITHUB_REPOSITORY;
+    return token && repo ? { token, repo, workflow: process.env.GITHUB_WORKFLOW_FILE ?? "automation.yml", ref: process.env.GITHUB_REF_NAME_DEPLOY ?? "main" } : null;
+  },
   get cronSecret() {
     return process.env.CRON_SECRET ?? "";
   },

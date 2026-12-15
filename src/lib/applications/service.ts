@@ -12,6 +12,8 @@ import { notify } from "../notifications";
 import { aiAvailable, aiErrorMessage, draftEssay } from "../ai/claude";
 import { decryptToTempFile, storeDocument } from "../documents";
 import { audit } from "../audit";
+import { enqueue, queueMode } from "../automation/queue";
+import { createHash } from "node:crypto";
 
 export class AppError extends Error {}
 
@@ -224,6 +226,43 @@ export async function submitApplication(userId: string, appId: string, approval:
     await addEvent(app.id, "system", "manual_required", "האתר אינו תומך בהגשה אוטומטית — הוכנו הנחיות להגשה ידנית מודרכת");
     return { ...app, status: app.status, manual: true as const };
   }
+  if (queueMode()) {
+    // The browser runs in the background runner. The answers are fingerprinted now, so that anything
+    // changed after this approval cancels the submission instead of sending unapproved content.
+    const queued = await enqueue("submit", app.id, userId, { approval, answersHash: answersHash(app.answers) });
+    if (queued) await addEvent(app.id, "system", "submit_queued", "ההגשה נכנסה לתור ותתבצע אוטומטית בדקות הקרובות. תישלח התראה בסיום.");
+    return { ...app, queued: true as const };
+  }
+  return executeSubmission(userId, appId, approval);
+}
+
+/** Stable fingerprint of the answers that were approved for submission. */
+export function answersHash(answers: Record<string, Answer>) {
+  const norm = Object.keys(answers)
+    .sort()
+    .map((k) => [k, answers[k].value, answers[k].documentId ?? null, !!answers[k].approved, !!answers[k].verified]);
+  return createHash("sha256").update(JSON.stringify(norm)).digest("hex");
+}
+
+/**
+ * Performs the browser submission. Re-checks the submission gate at execution time, and (for queued jobs)
+ * refuses if the application changed after it was approved.
+ */
+export async function executeSubmission(userId: string, appId: string, approval: "user_click" | "auto", expectedHash?: string) {
+  const { app, s } = await loadOwned(userId, appId);
+  const check = canSubmit(app, s, approval);
+  if (expectedHash && answersHash(app.answers) !== expectedHash) {
+    check.ok = false;
+    check.reasons.push("הבקשה השתנתה אחרי שאישרת אותה. יש לעבור עליה ולאשר את ההגשה מחדש.");
+  }
+  if (!check.ok) {
+    await addEvent(app.id, "system", "submit_blocked", `ההגשה נחסמה: ${check.reasons.join(" ")}`);
+    if (expectedHash) {
+      await notify({ userId, priority: "critical", type: "application_error", title: `ההגשה לא בוצעה: ${s.name}`, body: check.reasons.join(" "), link: `/applications/${app.id}` });
+    }
+    throw new AppError(check.reasons.join(" "));
+  }
+  if (!s.applicationUrl || !s.submitSelector) throw new AppError("לא הוגדר טופס הגשה אוטומטי למלגה זו");
 
   const fields = effectiveFields(s);
   const values: Record<string, string> = {};

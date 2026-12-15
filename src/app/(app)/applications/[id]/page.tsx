@@ -21,6 +21,11 @@ import {
 import { canSubmit, effectiveFields, isPreSubmission, missingSummaryHe } from "@/lib/applications/compute";
 import { ACTOR, AUTOMATION, DOCUMENT_STATUS, DOCUMENT_TYPES } from "@/lib/i18n/he";
 import { deadlineLabel, formatAmountRange, formatDate, formatDateTime } from "@/lib/format";
+import { lastJob } from "@/lib/automation/queue";
+import { CopyToClaude } from "@/components/copy-to-claude";
+import { essayPrompt } from "@/lib/ai/manual-prompts";
+import { aiAvailable } from "@/lib/ai/claude";
+import { getProfile, redactForAi } from "@/lib/profile";
 import type { AnswerSource, AutomationSupport, DocumentStatus } from "@/lib/types";
 
 const SOURCE: Record<AnswerSource, { label: string; tone: "blue" | "teal" | "amber" | "purple" }> = {
@@ -43,6 +48,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const fields = effectiveFields(s);
   const open = isPreSubmission(a.status);
   const userCheck = canSubmit(a, s, "user_click");
+  const submitJob = await lastJob("submit", a.id);
+  const aiOn = aiAvailable();
+  const safeProfile = aiOn ? null : redactForAi(await getProfile(user.id));
   const autoCheck = canSubmit(a, s, "auto");
   const docById = new Map(docs.map((d) => [d.id, d]));
   const back = `/applications/${a.id}`;
@@ -225,6 +233,13 @@ export default async function ApplicationPage({ params, searchParams }: { params
                               <p className="text-xs text-slate-500">{ans ? `${ans.value.split(/\s+/).filter(Boolean).length} מילים` : ""}</p>
                               <SubmitButton variant="success">{approved ? "שמירת שינויים" : "אישור הנוסח"}</SubmitButton>
                             </form>
+                            {safeProfile && (
+                              <div className="mt-3">
+                                <CopyToClaude
+                                  prompt={essayPrompt({ question: f.question ?? f.labelHe, maxWords: f.maxWords, scholarshipName: s.name, scholarshipDescription: s.description, profile: safeProfile })}
+                                />
+                              </div>
+                            )}
                             <form action={regenerateDraftAction} className="mt-2">
                               <input type="hidden" name="appId" value={a.id} />
                               <input type="hidden" name="fieldKey" value={f.key} />
@@ -248,7 +263,12 @@ export default async function ApplicationPage({ params, searchParams }: { params
           {open && (
             <Card id="submit">
               <CardTitle>אישור והגשה</CardTitle>
-              {userCheck.ok ? (
+              {submitJob && (submitJob.status === "queued" || submitJob.status === "running") ? (
+                <Alert tone="blue">
+                  ⏳ {submitJob.status === "running" ? "ההגשה מתבצעת עכשיו באתר המלגה." : "הבקשה אושרה ונמצאת בתור ההגשה."} היא תוגש אוטומטית בדקות הקרובות, ותישלח אליך התראה בסיום.
+                  רענן/י את הדף כדי לראות את הסטטוס העדכני.
+                </Alert>
+              ) : userCheck.ok ? (
                 <>
                   <Alert tone="green">הבקשה מלאה ומאומתת ומוכנה להגשה.</Alert>
                   <form action={submitAction} className="mt-3 space-y-3 text-sm">

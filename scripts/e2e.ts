@@ -11,6 +11,8 @@ const BASE = `http://localhost:${PORT}`;
 const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://milgot:milgot@localhost:5432/milgot_test";
 const OUT = path.resolve("test-results");
 const FIX = path.join(OUT, "fixtures");
+/** E2E_QUEUE=1 tests the free-hosting setup: the web server only queues browser work, the runner executes it. */
+const QUEUE = process.env.E2E_QUEUE === "1";
 
 const env = {
   ...process.env,
@@ -21,6 +23,7 @@ const env = {
   ANTHROPIC_API_KEY: "",
   SMTP_HOST: "",
   NODE_ENV: "production" as const,
+  AUTOMATION_MODE: QUEUE ? "queue" : "",
 };
 
 let failures = 0;
@@ -64,7 +67,7 @@ function makePdf(text: string): Buffer {
 
 // Latin words allowed in the Hebrew UI: brand / technical terms and official names.
 const ALLOWED_LATIN = new Set(
-  ["DD", "MM", "YYYY", "PDF", "AI", "CAPTCHA", "ANTHROPIC_API_KEY", "SMTP", "JSON", "Word", "MB", "KB", "OCR", "STEM", "Example", "Foundation", "Sample", "Global", "Scholarship", "Shift", "Enter", "http", "https", "US", "DEMO"].map((w) => w.toLowerCase()),
+  ["Claude", "DD", "MM", "YYYY", "PDF", "AI", "CAPTCHA", "ANTHROPIC_API_KEY", "SMTP", "JSON", "Word", "MB", "KB", "OCR", "STEM", "Example", "Foundation", "Sample", "Global", "Scholarship", "Shift", "Enter", "http", "https", "US", "DEMO"].map((w) => w.toLowerCase()),
 );
 
 async function englishLeaks(page: Page): Promise<string[]> {
@@ -110,6 +113,14 @@ async function confirmAndAct(page: Page, form: ReturnType<Page["locator"]>, chec
   await act(page, form.locator("button[type=submit]"), 90_000, async () => {
     await form.locator(checkbox).check();
   });
+}
+
+/** In queue mode: runs the background runner (as GitHub Actions would) and reloads the page. */
+async function runner(page: Page) {
+  if (!QUEUE) return;
+  await sh("npx", ["tsx", "scripts/automation.ts", "--queue"]);
+  await page.reload();
+  await page.waitForLoadState("networkidle");
 }
 
 async function flash(page: Page) {
@@ -209,10 +220,8 @@ async function main() {
     }
     check((await page.locator("text=הועלה – ממתין לאימות").count()) === 2, "שני מסמכים הועלו וממתינים לאימות (לא אומתו אוטומטית)");
     check((await page.locator("text=טקסט שחולץ").count()) >= 1, "חולץ טקסט מקובץ PDF");
-    const files = await dbc.query("select storage_path from documents");
-    const { readFile } = await import("node:fs/promises");
-    const raw = await readFile(files.rows[0].storage_path);
-    check(!raw.toString("latin1").includes("%PDF") && !raw.toString("utf8").includes("אישור לימודים"), "הקבצים נשמרים מוצפנים בדיסק");
+    const blobs = (await dbc.query("select content from document_contents")).rows.map((r) => r.content as Buffer);
+    check(blobs.length === 2 && blobs.every((b) => !b.toString("latin1").includes("%PDF") && !b.toString("utf8").includes("אישור לימודים")), "הקבצים נשמרים מוצפנים במסד הנתונים");
     for (let i = 0; i < 2; i++) {
       await confirmAndAct(page, page.locator("form:has(input[name=decision][value=verify])").first());
     }
@@ -246,7 +255,11 @@ async function main() {
     check((await page.locator("text=אינו מבטיח קבלת המלגה").count()) > 0, "ציון התאמה מוצג ללא הבטחה");
     check((await page.locator("text=הממוצע שלך (88) עומד בדרישת המינימום (85)").count()) > 0, "הסבר מדוע עומד/ת בתנאי");
     await act(page, "button:has-text('ניתוח טופס ההגשה')");
-    check((await flash(page)).includes("ניתן למלא ולהגיש אוטומטית"), "ניתוח הטופס הרשמי זיהה שדות ואפשרות להגשה אוטומטית");
+    if (QUEUE) {
+      check((await flash(page)).includes("נכנס לתור"), "ניתוח הטופס נכנס לתור של תהליך הרקע");
+      await runner(page);
+    }
+    check((await page.innerText("main")).includes("ניתן למלא ולהגיש אוטומטית"), "ניתוח הטופס הרשמי זיהה שדות ואפשרות להגשה אוטומטית");
     await page.click("main button:has-text('הגשת בקשה')");
     await page.waitForURL(/\/applications\//);
     const appUrl = page.url().split("?")[0];
@@ -255,6 +268,8 @@ async function main() {
     check(body.includes("transcript.pdf"), "מסמך מאומת צורף אוטומטית");
     check(body.includes("טיוטה ממתינה לאישור") && body.includes("[להשלמה"), "נוצרה טיוטה לשאלה הפתוחה עם סימון מידע להשלמה (ללא המצאה)");
     check(body.includes("אני מצהיר/ה שכל הפרטים נכונים"), "הצהרה לא סומנה אוטומטית");
+    const essayPromptText = await page.locator("[data-testid=copy-to-claude] textarea").first().inputValue();
+    check(essayPromptText.includes("אוניברסיטת בן-גוריון") && !essayPromptText.includes("123456782"), "כפתור 'כתיבה בעזרת Claude' מכין הנחיה מהפרופיל, ללא ת״ז");
     await auditPage(page, "בקשה");
     // Try approving the draft with placeholders — must be refused.
     const essayForm = page.locator("form:has(input[name=fieldKey][value^=f]):has(textarea)").first();
@@ -270,7 +285,12 @@ async function main() {
     check((await page.locator("text=100%").count()) > 0, "הבקשה הושלמה ב-100%");
     await confirmAndAct(page, page.locator("#submit form"));
     const f5 = await flash(page);
-    check(f5.includes("הוגשה בהצלחה"), `הגשה אוטומטית לאחר אישור מפורש (${f5.slice(0, 80)})`);
+    if (QUEUE) {
+      check(f5.includes("נכנסה לתור"), "ההגשה אושרה ונכנסה לתור");
+      check((await page.innerText("#submit")).includes("בתור ההגשה"), "מסך הבקשה מציג שההגשה ממתינה בתור");
+      await runner(page);
+    } else check(f5.includes("הוגשה בהצלחה"), `הגשה אוטומטית לאחר אישור מפורש (${f5.slice(0, 80)})`);
+    check((await page.innerText("main")).includes("הבקשה הוגשה אוטומטית לאחר אישורך"), "הבקשה הוגשה באתר המלגה לאחר אישור מפורש");
     const sub = await dbc.query("select payload from demo_submissions where form_slug='sample-excellence'");
     const pl = sub.rows[0]?.payload ?? {};
     check(pl.full_name === "נועה ישראלי" && pl.tz === "123456782" && pl.grades?.fileName && pl.declare === "on", "האתר החיצוני קיבל את הנתונים והקבצים הנכונים");
@@ -285,7 +305,8 @@ async function main() {
     await page.goto(`${BASE}/scholarships?q=פריפריה`);
     await page.locator("a", { hasText: "מלגה לסטודנטים מהפריפריה" }).first().click();
     await act(page, "button:has-text('ניתוח טופס ההגשה')");
-    check((await flash(page)).includes("CAPTCHA"), "זוהה CAPTCHA והמערכת אינה עוקפת אותו");
+    await runner(page);
+    check((await page.innerText("main")).includes("CAPTCHA"), "זוהה CAPTCHA והמערכת אינה עוקפת אותו");
     await page.click("main button:has-text('הגשת בקשה')");
     await page.waitForURL(/\/applications\//);
     check(await page.locator("#manual").isVisible(), "מוצגות הנחיות להגשה ידנית מודרכת עם קישור ישיר");
@@ -295,6 +316,7 @@ async function main() {
     await page.goto(`${BASE}/scholarships?volunteer=required`);
     await page.locator("a", { hasText: "מלגת מעורבות חברתית בקהילה" }).first().click();
     await act(page, "button:has-text('ניתוח טופס ההגשה')");
+    await runner(page);
     await page.click("main button:has-text('הגשת בקשה')");
     await page.waitForURL(/\/applications\//);
     const commUrl = page.url().split("?")[0];
@@ -324,6 +346,7 @@ async function main() {
       check(await d2.isVisible(), "הצהרה דורשת סימון אישי של המשתמש לפני הגשה אוטומטית");
       await d2.locator("summary").click();
       await confirmAndAct(page, d2.locator("form"), "input[type=checkbox][name=value]");
+      await runner(page);
       commBody = await page.innerText("main");
     }
     check(commBody.includes("הבקשה הוגשה") && commBody.includes("על סמך אישורך המוקדם"), "ההגשה האוטומטית בוצעה רק לאחר שהכול הושלם ואומת");
@@ -347,10 +370,13 @@ async function main() {
     await auditPage(page, "לוח בקרה");
     await page.screenshot({ path: path.join(OUT, "dashboard-desktop.png"), fullPage: true });
     await page.goto(`${BASE}/assistant`);
-    await page.fill("textarea", "מה המשימות שלי?");
+    await page.fill("textarea:not([readonly])", "מה המשימות שלי?");
     await page.click("button:has-text('שליחה')");
     await page.waitForSelector("text=המשימות הפתוחות שלך", { timeout: 20_000 });
     check(true, "העוזר האישי עונה בעברית (מצב בסיסי)");
+    check((await page.locator("[data-testid=copy-to-claude]").count()) === 1, "ללא מפתח API: כפתור 'שאלה ל-Claude עם הנתונים שלי' זמין");
+    const assistantPromptText = await page.locator("[data-testid=copy-to-claude] textarea").inputValue();
+    check(!assistantPromptText.includes("123456782") && !assistantPromptText.includes("0501234567"), "ההנחיה ל-Claude אינה כוללת ת״ז או טלפון");
     await auditPage(page, "עוזר אישי");
     for (const p of ["/applications", "/discovery", "/settings", "/scholarships/new"]) {
       await page.goto(`${BASE}${p}`);

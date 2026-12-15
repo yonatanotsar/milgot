@@ -158,7 +158,9 @@ const SOURCES = [
 
 async function main() {
   let created = 0;
-  for (const s of SAMPLES) {
+  // --sources-only: production setup without the sample scholarships.
+  const samples = process.argv.includes("--sources-only") ? [] : SAMPLES;
+  for (const s of samples) {
     const { expect, ...rec } = s;
     const vol = classifyVolunteering(rec.description ?? "");
     if (vol.category !== expect) throw new Error(`סיווג לא צפוי עבור ${rec.name}: ${vol.category}`);

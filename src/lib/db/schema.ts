@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   date,
   index,
   integer,
@@ -12,6 +13,9 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Answer, Criterion, FormField, MissingItem } from "../types";
+
+/** Raw binary column (used for encrypted document contents). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -50,7 +54,8 @@ export const documents = pgTable(
     fileName: text("file_name").notNull(),
     mimeType: text("mime_type").notNull(),
     size: integer("size").notNull(),
-    storagePath: text("storage_path").notNull(),
+    /** Legacy: path of an encrypted file on disk. New documents are stored in `content`. */
+    storagePath: text("storage_path"),
     sha256: text("sha256").notNull(),
     status: text("status").notNull().default("uploaded"),
     /** Encrypted text extracted by PDF parsing / OCR. Never treated as verified on its own. */
@@ -63,6 +68,17 @@ export const documents = pgTable(
   },
   (t) => [index("documents_user_idx").on(t.userId)],
 );
+
+/**
+ * Encrypted file contents (AES-256-GCM), kept in the database so documents survive hosts without a
+ * persistent disk. Separate table so listing documents never loads file blobs.
+ */
+export const documentContents = pgTable("document_contents", {
+  documentId: uuid("document_id")
+    .primaryKey()
+    .references(() => documents.id, { onDelete: "cascade" }),
+  content: bytea("content").notNull(),
+});
 
 export const discoverySources = pgTable("discovery_sources", {
   id: id(),
@@ -250,6 +266,32 @@ export const demoSubmissions = pgTable("demo_submissions", {
   createdAt: createdAt(),
 });
 
+/**
+ * Queue of automation work executed by the background runner (GitHub Actions in the free hosting setup):
+ * form analysis and submission with a real browser, OCR. Used when AUTOMATION_MODE=queue.
+ */
+export const automationJobs = pgTable(
+  "automation_jobs",
+  {
+    id: id(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"analyze_form" | "submit" | "ocr">().notNull(),
+    targetId: uuid("target_id").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    status: text("status").$type<"queued" | "running" | "done" | "failed">().notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("automation_jobs_status_idx").on(t.status, t.createdAt),
+    // At most one pending job per (kind, target): repeated clicks never queue duplicates.
+    uniqueIndex("automation_jobs_pending_uq").on(t.kind, t.targetId).where(sql`status in ('queued','running')`),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Scholarship = typeof scholarships.$inferSelect;
 export type NewScholarship = typeof scholarships.$inferInsert;
@@ -257,3 +299,4 @@ export type Application = typeof applications.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type DiscoverySource = typeof discoverySources.$inferSelect;
+export type AutomationJob = typeof automationJobs.$inferSelect;

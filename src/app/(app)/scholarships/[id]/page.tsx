@@ -14,6 +14,9 @@ import { deadlineLabel, formatAmountRange, formatDate, formatDateTime } from "@/
 import { describeCriterion } from "@/lib/scholarships/eligibility";
 import { effectiveFields } from "@/lib/applications/compute";
 import { aiAvailable } from "@/lib/ai/claude";
+import { pendingJob } from "@/lib/automation/queue";
+import { CopyToClaude } from "@/components/copy-to-claude";
+import { translatePrompt } from "@/lib/ai/manual-prompts";
 import type { AutomationSupport, Difficulty, ScholarshipStatus } from "@/lib/types";
 
 const OUTCOME = {
@@ -34,6 +37,7 @@ export default async function ScholarshipPage({ params, searchParams }: { params
   if (!s) notFound();
   const { views } = await getScholarshipViews(user.id, { includeClosed: true });
   const v = views.find((x) => x.s.id === id)!;
+  const analyzing = !!(await pendingJob("analyze_form", id));
   const changes = await db.select().from(scholarshipChanges).where(eq(scholarshipChanges.scholarshipId, id)).orderBy(desc(scholarshipChanges.createdAt));
   const e = v.eligibility;
   const fields = effectiveFields(s);
@@ -112,6 +116,11 @@ export default async function ScholarshipPage({ params, searchParams }: { params
             {s.originalLanguage !== "he" && (
               <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm">
                 <p className="text-slate-600">המלגה פורסמה במקור באנגלית. התיאור והדרישות מוצגים בעברית ככל האפשר.</p>
+                {!aiAvailable() && (s.descriptionOriginal || s.description) && (
+                  <div className="mt-2">
+                    <CopyToClaude label="תרגום והסבר בעזרת Claude" prompt={translatePrompt({ name: s.name, organization: s.organization, text: s.descriptionOriginal || s.description })} hint="מעתיק את הטקסט המקורי עם הנחיה לתרגום ולהסבר הדרישות, ופותח את Claude." />
+                  </div>
+                )}
                 {aiAvailable() && (
                   <form action={translateScholarshipAction} className="mt-2">
                     <input type="hidden" name="id" value={s.id} />
@@ -192,7 +201,8 @@ export default async function ScholarshipPage({ params, searchParams }: { params
                 <span className="font-medium">ניתוח טופס ההגשה הרשמי: </span>
                 {s.automationNote ?? "טרם נותח. הניתוח פותח את דף ההגשה, מזהה את השדות ומתאים אותם לפרופיל שלך."}
               </p>
-              {s.applicationUrl && (
+              {analyzing && <p className="mt-2 text-amber-700">⏳ הניתוח בתור ויסתיים בדקות הקרובות. תתקבל התראה בסיום.</p>}
+              {s.applicationUrl && !analyzing && (
                 <form action={analyzeFormAction} className="mt-2">
                   <input type="hidden" name="scholarshipId" value={s.id} />
                   <SubmitButton variant="outline" pendingText="מנתח את הטופס…">

@@ -1,0 +1,56 @@
+# Free background runner for "מלגות": executes queued automation (form analysis, submission with a real
+# browser, OCR), deadline reminders and daily scholarship discovery against the production database.
+# Required repository secrets: DATABASE_URL, ENCRYPTION_KEY, APP_URL. Optional: SMTP_*, ANTHROPIC_API_KEY.
+name: automation
+
+on:
+  schedule:
+    - cron: "23 */3 * * *" # every 3 hours (UTC)
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "all = queue + deadlines + discovery · queue = automation queue only · setup = first-time database setup (discovery sources) · samples = add sample scholarships"
+        default: all
+        type: choice
+        options: [all, queue, setup, samples]
+
+concurrency:
+  group: automation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+      APP_URL: ${{ secrets.APP_URL }}
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      SMTP_FROM: ${{ secrets.SMTP_FROM }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Wake the web app (free hosting sleeps when idle)
+        if: env.APP_URL != ''
+        run: curl -fsS --max-time 90 "$APP_URL/api/health" || true
+      - name: First-time setup
+        if: github.event.inputs.task == 'setup' || github.event.inputs.task == 'samples'
+        run: |
+          npx tsx scripts/migrate.ts
+          npx tsx scripts/seed.ts ${{ github.event.inputs.task == 'setup' && '--sources-only' || '' }}
+      - name: Run automation
+        if: github.event.inputs.task != 'setup' && github.event.inputs.task != 'samples'
+        run: npx tsx scripts/automation.ts ${{ github.event.inputs.task == 'queue' && '--queue' || '' }}

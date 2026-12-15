@@ -202,11 +202,11 @@ export async function startApplicationAction(fd: FormData) {
 }
 
 export async function analyzeFormAction(fd: FormData) {
-  await requireUser();
+  const u = await requireUser();
   const sid = str(fd, "scholarshipId");
   const back = str(fd, "back") || `/scholarships/${sid}`;
   try {
-    const a = await analyzeScholarshipForm(sid);
+    const a = await analyzeScholarshipForm(sid, u.id);
     revalidatePath("/", "layout");
     go(back, a.ok ? { ok: a.noteHe } : { err: a.noteHe });
   } catch (e) {
@@ -375,9 +375,11 @@ export async function submitAction(fd: FormData) {
   const appId = str(fd, "appId");
   if (fd.get("confirm") !== "on") go(`/applications/${appId}`, { err: "יש לאשר שבדקת את כל פרטי הבקשה לפני ההגשה" });
   let manual = false;
+  let queued = false;
   try {
     const r = await submitApplication(u.id, appId, "user_click");
     manual = "manual" in r && r.manual === true;
+    queued = "queued" in r && r.queued === true;
   } catch (e) {
     revalidatePath(`/applications/${appId}`);
     go(`/applications/${appId}`, { err: errMessage(e) });
@@ -385,7 +387,11 @@ export async function submitAction(fd: FormData) {
   revalidatePath("/", "layout");
   go(
     `/applications/${appId}${manual ? "#manual" : ""}`,
-    manual ? { ok: "הבקשה אושרה. אתר המלגה אינו תומך בהגשה אוטומטית — עקבו אחר ההנחיות להגשה ידנית." } : { ok: "הבקשה הוגשה בהצלחה!" },
+    manual
+      ? { ok: "הבקשה אושרה. אתר המלגה אינו תומך בהגשה אוטומטית — עקבו אחר ההנחיות להגשה ידנית." }
+      : queued
+        ? { ok: "הבקשה אושרה ונכנסה לתור ההגשה. היא תוגש אוטומטית בדקות הקרובות, ותישלח אליך התראה בסיום." }
+        : { ok: "הבקשה הוגשה בהצלחה!" },
   );
 }
 
