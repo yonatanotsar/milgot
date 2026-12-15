@@ -11,7 +11,7 @@ export const env = {
     return process.env.DATABASE_URL ?? "postgres://milgot:milgot@localhost:5432/milgot";
   },
   get appUrl() {
-    return (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+    return (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000").replace(/\/$/, "");
   },
   get encryptionKey() {
     return required("ENCRYPTION_KEY");
