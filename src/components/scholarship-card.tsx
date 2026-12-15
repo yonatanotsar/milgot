@@ -14,10 +14,10 @@ export function ScholarshipCard({ v }: { v: ScholarshipView }) {
     <Card className="flex flex-col gap-3 p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <Link href={`/scholarships/${s.id}`} className="block text-base font-semibold text-slate-900 hover:text-brand-700">
+          <Link href={`/scholarships/${s.id}`} dir="auto" className="user-content block text-right text-base font-semibold text-slate-900 hover:text-brand-700">
             {s.name}
           </Link>
-          <p className="truncate text-sm text-slate-600">{s.organization || "ארגון לא צוין"}</p>
+          <p className="truncate text-sm text-slate-600">{s.organization ? <span dir="auto" className="user-content">{s.organization}</span> : "ארגון לא צוין"}</p>
         </div>
         <ScoreBadge score={eligibility.score} blocking={eligibility.hasBlockingUnmet} />
       </div>

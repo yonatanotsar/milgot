@@ -1,6 +1,7 @@
 // End-to-end test of the complete workflow against a fresh test database, using a real browser.
 // Usage: npm run build && npm run test:e2e   (requires PostgreSQL and the milgot_test database)
 import { spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type Page } from "playwright";
@@ -25,6 +26,31 @@ const env = {
   NODE_ENV: "production" as const,
   AUTOMATION_MODE: QUEUE ? "queue" : "",
 };
+
+
+/** A tiny mock "external site": a list page, scholarship pages, a news page and a Google-Alerts-style feed. */
+const MOCK_PORT = 3199;
+const MOCK = `http://localhost:${MOCK_PORT}`;
+function startMockSite() {
+  const page = (title: string, body: string) => `<!doctype html><html lang="he"><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`;
+  const scholarship = (title: string, amount: string) => page(title, `<p>המלגה בסך ${amount} ₪ מיועדת לסטודנטים לתואר ראשון. תנאי זכאות: סטודנט/ית פעיל/ה.</p><p>מועד אחרון להגשה: 31/12/2027</p>`);
+  const routes: Record<string, [string, string]> = {
+    "/list": ["text/html", page("מלגות הקרן", `<a href="/s1">מלגת קרן הנגב לסטודנטים</a><a href="/s2">מלגת עידוד לימודים</a><a href="/news">טקס חלוקת מלגות</a><a href="/about">אודות</a>`)],
+    "/s1": ["text/html", scholarship("מלגת קרן הנגב לסטודנטים", "4,000")],
+    "/s2": ["text/html", scholarship("מלגת עידוד לימודים", "2,500")],
+    "/news": ["text/html", page("טקס חלוקת מלגות", "<p>השבוע התקיים טקס חלוקת מלגות בהשתתפות הנשיא.</p>")],
+    "/s3": ["text/html", scholarship("מלגה מתוך התראות גוגל", "3,000")],
+    "/s4": ["text/html", scholarship("מלגה שנמצאה בעזרת Claude", "6,000")],
+    "/feed": ["application/atom+xml", `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>מלגה</title><link href="https://www.google.com/url?rct=j&amp;url=${MOCK}/s3&amp;ct=ga"/></entry><entry><title>חדשות</title><link href="${MOCK}/news"/></entry></feed>`],
+  };
+  const server = createServer((req, res) => {
+    const r = routes[req.url ?? ""];
+    if (!r) return void res.writeHead(404).end();
+    res.writeHead(200, { "content-type": `${r[0]}; charset=utf-8` }).end(r[1]);
+  });
+  server.listen(MOCK_PORT);
+  return server;
+}
 
 let failures = 0;
 function check(cond: unknown, msg: string) {
@@ -67,7 +93,7 @@ function makePdf(text: string): Buffer {
 
 // Latin words allowed in the Hebrew UI: brand / technical terms and official names.
 const ALLOWED_LATIN = new Set(
-  ["Claude", "DD", "MM", "YYYY", "PDF", "AI", "CAPTCHA", "ANTHROPIC_API_KEY", "SMTP", "JSON", "Word", "MB", "KB", "OCR", "STEM", "Example", "Foundation", "Sample", "Global", "Scholarship", "Shift", "Enter", "http", "https", "US", "DEMO"].map((w) => w.toLowerCase()),
+  ["Claude", "Google", "Grantly", "DD", "MM", "YYYY", "PDF", "AI", "CAPTCHA", "ANTHROPIC_API_KEY", "SMTP", "JSON", "Word", "MB", "KB", "OCR", "STEM", "Example", "Foundation", "Sample", "Global", "Scholarship", "Shift", "Enter", "http", "https", "US", "DEMO"].map((w) => w.toLowerCase()),
 );
 
 async function englishLeaks(page: Page): Promise<string[]> {
@@ -155,6 +181,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, 500));
   }
 
+  const mockSite = startMockSite();
   const browser = await chromium.launch();
   const page = await browser.newPage({ locale: "he-IL", viewport: { width: 1366, height: 900 } });
   page.setDefaultTimeout(30_000);
@@ -390,7 +417,33 @@ async function main() {
     await auditPage(page, "בקשה שהוגשה");
     await page.screenshot({ path: path.join(OUT, "application-desktop.png"), fullPage: true });
 
-    console.log("\n11. תצוגת טלפון");
+    console.log("\n11. איתור מלגות בחינם: רשימות, פידים וקישורים מ-Claude");
+    const addSource = async (kind: string, name: string, url: string) => {
+      await page.goto(`${BASE}/discovery`);
+      await page.selectOption("#kind", kind);
+      await page.fill("#name", name);
+      await page.fill("#url", url);
+      await act(page, "form:has(#kind) button[type=submit]");
+      const card = page.locator("div.p-4", { hasText: name }).first();
+      await act(page, card.locator("form:has(input[name=sourceId]) button[type=submit]").first());
+    };
+    await addSource("page", "רשימת מלגות לבדיקה", `${MOCK}/list`);
+    await page.goto(`${BASE}/scholarships?q=` + encodeURIComponent("קרן הנגב"));
+    check((await page.locator("text=מלגת קרן הנגב לסטודנטים").count()) > 0, "דף רשימה: כל מלגה מקושרת נוספה בנפרד");
+    await page.goto(`${BASE}/scholarships?q=` + encodeURIComponent("טקס"));
+    check((await page.locator("main a", { hasText: "טקס חלוקת מלגות" }).count()) === 0, "דף חדשות שרק מזכיר מלגות לא נוסף כמלגה");
+    await addSource("feed", "התראות גוגל לבדיקה", `${MOCK}/feed`);
+    await page.goto(`${BASE}/scholarships?q=` + encodeURIComponent("התראות גוגל"));
+    check((await page.locator("text=מלגה מתוך התראות גוגל").count()) > 0, "פיד התראות: מלגה מהפיד נוספה (כולל פענוח קישור של Google)");
+    await page.goto(`${BASE}/scholarships/new`);
+    check((await page.locator("[data-testid=copy-to-claude] textarea").inputValue()).includes("חפש/י ברשת מלגות"), "כפתור 'חיפוש מלגות בעזרת Claude' מכין הנחיה");
+    await page.fill("#urls", `הנה מה שמצאתי:\n1. ${MOCK}/s4 — מלגה מתאימה.\n2. ${MOCK}/news (חדשות)`);
+    await act(page, "form:has(#urls) button[type=submit]");
+    const bulk = await flash(page);
+    check(bulk.includes("נבדקו 2 קישורים") && bulk.includes("נוספו 1") && bulk.includes("לא תיארו מלגה"), `הדבקת תשובת Claude: הקישורים זוהו ונבדקו (${bulk.slice(0, 90)})`);
+    await auditPage(page, "מלגות אחרי הוספה מקישורים");
+
+    console.log("\n12. תצוגת טלפון");
     const mobile = await browser.newPage({ ...(await import("playwright")).devices["iPhone 13"], locale: "he-IL" });
     await mobile.context().addCookies(await page.context().cookies());
     await mobile.goto(`${BASE}/dashboard`);
@@ -410,6 +463,7 @@ async function main() {
     console.error(serverLog.slice(-3000));
   } finally {
     await browser.close();
+    mockSite.close();
     try {
       process.kill(-server.pid!, "SIGTERM"); // whole process group (npx + next-server)
     } catch {}

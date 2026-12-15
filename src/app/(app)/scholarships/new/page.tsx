@@ -2,17 +2,35 @@ import { DateInput } from "@/components/date-input";
 import { requireUser } from "@/lib/auth";
 import { Card, CardTitle, Flash, Input, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { addFromUrlAction, createManualScholarshipAction } from "@/app/actions";
+import { addFromUrlAction, addFromUrlsAction, createManualScholarshipAction } from "@/app/actions";
+import { CopyToClaude } from "@/components/copy-to-claude";
+import { discoveryPrompt } from "@/lib/ai/manual-prompts";
+import { getProfile, redactForAi } from "@/lib/profile";
 import { DOCUMENT_TYPES, VOLUNTEER_CATEGORY, DIFFICULTY } from "@/lib/i18n/he";
 import { aiAvailable } from "@/lib/ai/claude";
 
 export default async function NewScholarshipPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const sp = await searchParams;
+  const safeProfile = redactForAi(await getProfile(user.id));
   return (
     <>
       <PageHeader title="הוספת מלגה" description="מצאת מלגה בעצמך? הוסיפו אותה מקישור או ידנית. לכל מלגה נשמר המקור הרשמי." />
       <Flash ok={sp.ok} err={sp.err} />
+      <Card className="mb-6">
+        <CardTitle>חיפוש מלגות בעזרת Claude</CardTitle>
+        <ol className="mb-3 list-decimal space-y-1 pr-5 text-sm text-slate-700">
+          <li>לחצו על הכפתור: הוא מעתיק הנחיה עם הפרופיל שלכם (בלי ת״ז, טלפון, כתובת או פרטי בנק) ופותח את Claude.</li>
+          <li>הדביקו ב-Claude ושלחו. ‏Claude יחפש ברשת ויחזיר רשימת קישורים למלגות.</li>
+          <li>העתיקו את כל התשובה והדביקו אותה בתיבה למטה. המערכת תבדוק כל קישור מול העמוד עצמו ותוסיף רק מלגות אמיתיות.</li>
+        </ol>
+        <CopyToClaude label="חיפוש מלגות בעזרת Claude" prompt={discoveryPrompt(safeProfile)} hint="מומלץ פעם בשבוע או שבועיים." />
+        <form action={addFromUrlsAction} className="mt-4 space-y-3">
+          <Label htmlFor="urls">הדביקו כאן את התשובה של Claude (או כל רשימת קישורים)</Label>
+          <Textarea id="urls" name="urls" required className="min-h-32" placeholder="אפשר להדביק את כל הטקסט — הקישורים יזוהו לבד (עד 20)" />
+          <SubmitButton pendingText="בודק את הקישורים… (עשוי לקחת דקה)">הוספת המלגות מהקישורים</SubmitButton>
+        </form>
+      </Card>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardTitle>הוספה מקישור</CardTitle>

@@ -83,7 +83,7 @@ export const documentContents = pgTable("document_contents", {
 export const discoverySources = pgTable("discovery_sources", {
   id: id(),
   name: text("name").notNull(),
-  /** "page" = fetch a URL; "search" = web search query via Claude. */
+  /** "page" = a scholarship page or a list of scholarships; "feed" = RSS/Atom feed (e.g. Google Alerts); "search" = web search via Claude. */
   kind: text("kind").notNull(),
   url: text("url"),
   query: text("query"),
@@ -93,6 +93,14 @@ export const discoverySources = pgTable("discovery_sources", {
   lastStatus: text("last_status"),
   lastContentHash: text("last_content_hash"),
   createdAt: createdAt(),
+});
+
+/** Links already examined by discovery (from list pages and feeds), so each daily run only fetches new ones. */
+export const discoveredUrls = pgTable("discovered_urls", {
+  url: text("url").primaryKey(),
+  sourceId: uuid("source_id").references(() => discoverySources.id, { onDelete: "set null" }),
+  result: text("result").notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const scholarships = pgTable(

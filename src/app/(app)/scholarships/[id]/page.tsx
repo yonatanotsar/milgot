@@ -49,7 +49,7 @@ export default async function ScholarshipPage({ params, searchParams }: { params
         title={s.name}
         description={
           <>
-            {s.organization}
+            <span dir="auto" className="user-content">{s.organization}</span>
             {s.nameOriginal && s.nameOriginal !== s.name && <span className="ltr mr-2 text-slate-500">({s.nameOriginal})</span>}
           </>
         }

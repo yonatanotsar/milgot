@@ -50,7 +50,9 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">{s.name}</span>
-                    <Badge tone={s.kind === "search" ? "purple" : "blue"}>{s.kind === "search" ? "שאילתת חיפוש" : "עמוד אינטרנט"}</Badge>
+                    <Badge tone={s.kind === "search" ? "purple" : s.kind === "feed" ? "teal" : "blue"}>
+                      {s.kind === "search" ? "שאילתת חיפוש" : s.kind === "feed" ? "פיד התראות" : "עמוד אינטרנט"}
+                    </Badge>
                     <Badge tone={s.enabled ? "green" : "gray"}>{s.enabled ? "פעיל" : "מושבת"}</Badge>
                   </div>
                   {s.url && (
@@ -58,7 +60,8 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
                       {s.url}
                     </a>
                   )}
-                  {s.query && <p dir="auto" className="user-content text-sm text-slate-600">״{s.query}״</p>}
+                  {s.query && s.kind === "search" && <p dir="auto" className="user-content text-sm text-slate-600">״{s.query}״</p>}
+                  {s.query && s.kind === "page" && <p className="text-sm text-slate-600">נבדקים רק קישורים לעמודי מלגה בודדים</p>}
                   <p className="text-xs text-slate-500">
                     ריצה אחרונה: {formatDateTime(s.lastRunAt, "טרם רץ")} {s.lastStatus && `· ${s.lastStatus}`}
                   </p>
@@ -95,8 +98,9 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
               <div>
                 <Label htmlFor="kind">סוג</Label>
                 <Select id="kind" name="kind" defaultValue="page">
-                  <option value="page">עמוד אינטרנט (כתובת)</option>
-                  <option value="search">שאילתת חיפוש ברשת (עברית או אנגלית)</option>
+                  <option value="page">עמוד אינטרנט: מלגה אחת או רשימת מלגות</option>
+                  <option value="feed">פיד התראות (למשל התראות Google)</option>
+                  <option value="search">שאילתת חיפוש ברשת (דורש חיבור AI)</option>
                 </Select>
               </div>
               <div>
@@ -104,7 +108,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
                 <Input id="name" name="name" placeholder="למשל: מלגות דיקנאט הסטודנטים" />
               </div>
               <div>
-                <Label htmlFor="url">כתובת (לעמוד אינטרנט)</Label>
+                <Label htmlFor="url">כתובת (לעמוד אינטרנט או לפיד)</Label>
                 <Input id="url" name="url" type="url" placeholder="https://" />
               </div>
               <div>
@@ -113,6 +117,23 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
               </div>
               <SubmitButton variant="outline">הוספה</SubmitButton>
             </form>
+          </Card>
+          <Card>
+            <CardTitle>חיפוש בכל האינטרנט בחינם: התראות Google</CardTitle>
+            <ol className="list-decimal space-y-1 pr-5 text-sm text-slate-700">
+              <li>
+                היכנסו ל-<span className="ltr">google.com/alerts</span> (שירות ההתראות של Google) וכתבו נושא, למשל: <span className="font-medium">מלגות לסטודנטים</span>.
+              </li>
+              <li>
+                פתחו את האפשרויות (<span className="ltr">Show options</span>), ובשדה אופן המסירה (<span className="ltr">Deliver to</span>) בחרו &quot;פיד&quot; (
+                <span className="ltr">RSS feed</span>). אחר כך צרו את ההתראה (<span className="ltr">Create Alert</span>).
+              </li>
+              <li>ליד ההתראה יופיע סמל של פיד (<span className="ltr">RSS</span>). לחיצה ארוכה עליו ← &quot;העתקת כתובת הקישור&quot;.</li>
+              <li>כאן למעלה: סוג &quot;פיד התראות&quot;, הדביקו את הכתובת ולחצו &quot;הוספה&quot;.</li>
+            </ol>
+            <p className="mt-2 text-xs text-slate-500">
+              בכל סריקה יומית המערכת תעבור על הדפים החדשים ש-Google מצא ותוסיף רק דפים שמתארים מלגה בפועל. אפשר ליצור כמה התראות, למשל לפי תחום לימודים או אוכלוסייה.
+            </p>
           </Card>
           <Card>
             <CardTitle>סריקות אחרונות</CardTitle>

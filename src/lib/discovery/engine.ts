@@ -1,9 +1,10 @@
 // Scholarship discovery: fetch configured sources, run web searches (via Claude), extract, verify against the
 // source text, classify volunteering conservatively, deduplicate, record changes, and notify users.
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
   applications,
+  discoveredUrls,
   discoveryRuns,
   discoverySources,
   scholarshipChanges,
@@ -13,7 +14,7 @@ import {
   type NewScholarship,
   type Scholarship,
 } from "../db/schema";
-import { fetchPage } from "./fetch";
+import { fetchFeed, fetchPage, scholarshipLinks, type PageLink } from "./fetch";
 import { heuristicExtract } from "./heuristic";
 import { classifyVolunteering, quoteAppearsIn } from "../scholarships/classify";
 import { aiAvailable, aiErrorMessage, extractScholarshipsFromText, searchScholarshipsWeb, type ExtractedScholarship } from "../ai/claude";
@@ -250,7 +251,7 @@ export async function processUrl(url: string, sourceId: string | null, log: RunL
   const hash = sha256(page.text);
   if (opts.skipIfUnchangedHash && opts.skipIfUnchangedHash === hash) {
     log.add(`ללא שינוי בתוכן: ${url}`);
-    return { hash, created: [] as string[], updated: [] as string[] };
+    return { hash, created: [] as string[], updated: [] as string[], found: 0 };
   }
   const created: string[] = [];
   const updated: string[] = [];
@@ -265,29 +266,88 @@ export async function processUrl(url: string, sourceId: string | null, log: RunL
       records = [fromHeuristic(page.url, page.title, page.text, sourceId)];
     }
   } else {
-    records = /מלג|scholarship|grant|מענק/i.test(page.text) ? [fromHeuristic(page.url, page.title, page.text, sourceId)] : [];
-    log.add(`חילוץ מבוסס כללים מ-${url}: ${records.length ? "נמצאה מלגה" : "לא נמצא תוכן מלגה"}`);
+    records = looksLikeScholarshipPage(page.title, page.text) ? [fromHeuristic(page.url, page.title, page.text, sourceId)] : [];
+    log.add(`חילוץ מבוסס כללים מ-${url}: ${records.length ? "נמצאה מלגה" : "לא נמצא תוכן של מלגה"}`);
   }
   for (const r of records) {
     const res = await upsertScholarship(r, log);
     if (res.created) created.push(res.id);
     else if (res.changed) updated.push(res.id);
   }
-  return { hash, created, updated };
+  return { hash, created, updated, found: records.length };
+}
+
+/**
+ * Without AI, a page is treated as a scholarship only if it clearly describes one: it mentions a scholarship
+ * and also a deadline, an amount or eligibility / application terms. This keeps news items and menus out.
+ */
+export function looksLikeScholarshipPage(title: string, text: string) {
+  if (!/מלג|scholarship|grant|מענק|fellowship/i.test(`${title} ${text.slice(0, 5000)}`)) return false;
+  const h = heuristicExtract(title, text);
+  return !!(h.deadline || h.amount || /זכא|תנאי|להגשה|הגשת\s+(ה)?בקש|הרשמה|eligib|requirement|how\s+to\s+apply|deadline/i.test(text));
+}
+
+const RECHECK_DAYS = 7;
+const MAX_LINKS_PER_SOURCE = 25;
+
+/** Follows links (from a list page or a feed), skipping ones checked in the last week. */
+async function processLinks(links: PageLink[], src: DiscoverySource, log: RunLog) {
+  const created: string[] = [];
+  const updated: string[] = [];
+  const since = new Date(Date.now() - RECHECK_DAYS * 86400_000);
+  const recent = new Set(
+    (await db.select({ url: discoveredUrls.url }).from(discoveredUrls).where(and(inArray(discoveredUrls.url, links.map((l) => l.url).concat("")), gt(discoveredUrls.checkedAt, since)))).map((r) => r.url),
+  );
+  const todo = links.filter((l) => !recent.has(l.url)).slice(0, MAX_LINKS_PER_SOURCE);
+  log.add(`"${src.name}": ${links.length} קישורים למלגות, ${todo.length} לבדיקה עכשיו`);
+  for (const l of todo) {
+    let result = "no_scholarship";
+    try {
+      const r = await processUrl(l.url, src.id, log);
+      created.push(...r.created);
+      updated.push(...r.updated);
+      if (r.created.length || r.updated.length || r.found) result = "scholarship";
+    } catch (err) {
+      result = "error";
+      log.add(`לא ניתן לקרוא את ${l.url}: ${(err as Error).message}`);
+    }
+    await db
+      .insert(discoveredUrls)
+      .values({ url: l.url, sourceId: src.id, result, checkedAt: new Date() })
+      .onConflictDoUpdate({ target: discoveredUrls.url, set: { result, checkedAt: new Date() } });
+    await new Promise((res) => setTimeout(res, 800)); // be polite to the sites
+  }
+  return { created, updated };
 }
 
 async function runSource(src: DiscoverySource, log: RunLog) {
   const created: string[] = [];
   const updated: string[] = [];
   if (src.kind === "page" && src.url) {
-    const r = await processUrl(src.url, src.id, log, { skipIfUnchangedHash: src.lastContentHash });
+    const page = await fetchPage(src.url);
+    // An optional link filter (stored in `query` for page sources) keeps only links to single scholarships, e.g. "/scholarship/".
+    const filter = src.query?.trim();
+    const links = scholarshipLinks(page.html, page.url).filter((l) => !filter || l.url.includes(filter));
+    if (filter || (!aiAvailable() && links.length >= 3)) {
+      // A list / directory of scholarships: each linked page is examined as its own scholarship.
+      const r = await processLinks(links, src, log);
+      created.push(...r.created);
+      updated.push(...r.updated);
+    } else {
+      const r = await processUrl(src.url, src.id, log, { skipIfUnchangedHash: src.lastContentHash });
+      created.push(...r.created);
+      updated.push(...r.updated);
+      await db.update(discoverySources).set({ lastContentHash: r.hash }).where(eq(discoverySources.id, src.id));
+    }
+  } else if (src.kind === "feed" && src.url) {
+    const items = await fetchFeed(src.url);
+    const r = await processLinks(items, src, log);
     created.push(...r.created);
     updated.push(...r.updated);
-    await db.update(discoverySources).set({ lastContentHash: r.hash }).where(eq(discoverySources.id, src.id));
   } else if (src.kind === "search" && src.query) {
     if (!aiAvailable()) {
-      log.add(`דילוג על חיפוש "${src.query}" — חיפוש ברשת דורש הגדרת ANTHROPIC_API_KEY`);
-      return { created, updated, status: "דורש הגדרת AI" };
+      log.add(`דילוג על חיפוש "${src.query}" — חיפוש בכל האינטרנט דורש חיבור לשירות ה-AI`);
+      return { created, updated, status: "לא פעיל (דורש חיבור AI)" };
     }
     const hits = await searchScholarshipsWeb(src.query);
     log.add(`חיפוש "${src.query}": ${hits.length} תוצאות`);
@@ -301,7 +361,7 @@ async function runSource(src: DiscoverySource, log: RunLog) {
       }
     }
   }
-  return { created, updated, status: "הצליח" };
+  return { created, updated, status: `הצליח: ${created.length} חדשות, ${updated.length} עודכנו` };
 }
 
 export async function runDiscovery(trigger: "manual" | "scheduled" = "manual", onlySourceId?: string) {
@@ -341,6 +401,28 @@ export async function addScholarshipFromUrl(url: string) {
   const r = await processUrl(url, null, log);
   if (r.created.length) await notifyNewScholarships(r.created);
   return { ...r, log: log.lines };
+}
+
+/** Adds scholarships from a pasted list of links (e.g. results Claude found). Each link is checked against its page. */
+export async function addScholarshipsFromUrls(urls: string[]) {
+  const log = new RunLog();
+  const created: string[] = [];
+  const updated: string[] = [];
+  const failed: string[] = [];
+  let notScholarship = 0;
+  for (const url of urls) {
+    try {
+      const r = await processUrl(url, null, log);
+      created.push(...r.created);
+      updated.push(...r.updated);
+      if (!r.found) notScholarship++;
+    } catch (err) {
+      failed.push(url);
+      log.add(`לא ניתן לקרוא את ${url}: ${(err as Error).message}`);
+    }
+  }
+  if (created.length) await notifyNewScholarships(created);
+  return { created, updated, failed, notScholarship, log: log.lines };
 }
 
 export async function expireClosedScholarships() {

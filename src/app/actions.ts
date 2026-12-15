@@ -27,7 +27,7 @@ import {
   updateAnswer,
 } from "@/lib/applications/service";
 import { analyzeScholarshipForm } from "@/lib/scholarships/service";
-import { addScholarshipFromUrl, runDiscovery } from "@/lib/discovery/engine";
+import { addScholarshipFromUrl, addScholarshipsFromUrls, runDiscovery } from "@/lib/discovery/engine";
 import { aiAvailable, aiErrorMessage, translateToHebrew } from "@/lib/ai/claude";
 import { buildAssistantContext, offlineAssistant } from "@/lib/assistant";
 import { assistantReply } from "@/lib/ai/claude";
@@ -240,6 +240,26 @@ export async function addFromUrlAction(fd: FormData) {
   }
 }
 
+export async function addFromUrlsAction(fd: FormData) {
+  const u = await requireUser();
+  const urls = [...new Set((str(fd, "urls").match(/https?:\/\/[^\s<>"'()\[\]]+/g) ?? []).map((x) => x.replace(/[.,;:!?)]+$/, "")))].slice(0, 20);
+  if (!urls.length) go("/scholarships/new", { err: "לא נמצאו קישורים בטקסט שהודבק" });
+  let msg = "";
+  try {
+    const r = await addScholarshipsFromUrls(urls);
+    await audit(u.id, "scholarship.add_url", undefined, undefined, { count: urls.length });
+    revalidatePath("/", "layout");
+    const parts = [`נבדקו ${urls.length} קישורים`, `נוספו ${r.created.length} מלגות חדשות`];
+    if (r.updated.length) parts.push(`${r.updated.length} עודכנו`);
+    if (r.notScholarship) parts.push(`${r.notScholarship} דפים לא תיארו מלגה ולא נוספו`);
+    if (r.failed.length) parts.push(`${r.failed.length} דפים לא נפתחו`);
+    msg = parts.join(" · ");
+  } catch (e) {
+    go("/scholarships/new", { err: errMessage(e) });
+  }
+  go("/scholarships", { ok: msg });
+}
+
 function parseCsv(s: string) {
   return s
     .split(/[,\n]/)
@@ -440,9 +460,10 @@ export async function addSourceAction(fd: FormData) {
   const name = str(fd, "name");
   const url = str(fd, "url");
   const query = str(fd, "query");
-  if (kind === "page" && !/^https?:\/\//.test(url)) go("/discovery", { err: "יש להזין כתובת תקינה שמתחילה ב-http" });
+  if (!["page", "feed", "search"].includes(kind)) go("/discovery", { err: "סוג מקור לא מוכר" });
+  if ((kind === "page" || kind === "feed") && !/^https?:\/\//.test(url)) go("/discovery", { err: "יש להזין כתובת תקינה שמתחילה ב-http" });
   if (kind === "search" && !query) go("/discovery", { err: "יש להזין שאילתת חיפוש" });
-  await db.insert(discoverySources).values({ kind, name: name || url || query, url: url || null, query: query || null, language: /[a-z]/i.test(query) && !/[֐-׿]/.test(query) ? "en" : "he" });
+  await db.insert(discoverySources).values({ kind, name: name || url || query, url: url || null, query: kind === "search" ? query || null : null, language: /[a-z]/i.test(query) && !/[֐-׿]/.test(query) ? "en" : "he" });
   await audit(u.id, "discovery.source_add", undefined, undefined, { kind, url, query });
   revalidatePath("/discovery");
   go("/discovery", { ok: "המקור נוסף" });
