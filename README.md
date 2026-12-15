@@ -82,7 +82,40 @@ npm run build && npm run test:e2e   # בדיקת קצה לקצה בדפדפן א
 2. `npm ci && npm run db:migrate && npm run build && npm start`, מאחורי HTTPS (‏`APP_URL` חייב להתחיל ב-`https` כדי שהעוגיות יסומנו כ-Secure).
 3. תהליך נוסף להרצת `npm run worker`, או HTTP cron.
 4. אחסון קבוע ל-`STORAGE_DIR`, וגיבוי שלו יחד עם מסד הנתונים. המסמכים מוצפנים, אבל יש לשמור את `ENCRYPTION_KEY` במנהל סודות.
-5. ל-Docker: בסיס `mcr.microsoft.com/playwright` שמכיל Chromium ותלויות מערכת.
+5. ‏Docker: בפרויקט יש `Dockerfile` מוכן (Chromium להגשה אוטומטית, ‏Tesseract עם עברית ל-OCR, ‏`pg_dump` לגיבויים). בכל הפעלה הוא מחיל מיגרציות ואז מפעיל את השרת.
+
+### פריסה ב-Railway (מומלץ)
+
+1. נרשמים ב-railway.com (אפשר להתחבר עם GitHub).
+2. ‏**New Project ← Deploy from GitHub repo**, ובוחרים את המאגר `milgot`. ‏Railway מזהה את `railway.json` ובונה לפי ה-`Dockerfile`.
+3. בתוך הפרויקט: ‏**New ← Database ← PostgreSQL**.
+4. בשירות של האפליקציה, בלשונית **Variables**, מגדירים:
+
+| משתנה | ערך |
+|---|---|
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (הפניה למסד שנוצר) |
+| `ENCRYPTION_KEY` | 64 תווים הקסדצימליים, למשל הפלט של `openssl rand -hex 32` |
+| `SESSION_SECRET` | מחרוזת אקראית ארוכה, למשל `openssl rand -hex 32` |
+| `CRON_SECRET` | מחרוזת אקראית |
+| `APP_URL` | הכתובת הציבורית של השירות (עם `https://`) |
+| `ANTHROPIC_API_KEY` | אופציונלי: מפעיל את יכולות ה-AI |
+| `SMTP_*` | אופציונלי: התראות בדוא״ל |
+
+5. בלשונית **Settings ← Networking ← Generate Domain** מקבלים כתובת `https` ציבורית.
+6. ‏**Volume**: מוסיפים אחסון קבוע לשירות ומחברים אותו לנתיב `/data`, כדי שהמסמכים שהועלו לא יימחקו בפריסה הבאה.
+7. משימות רקע: ב-Railway מוסיפים שירות **Cron** שמריץ כל 6 שעות
+   `curl -fsS "$APP_URL/api/cron?secret=$CRON_SECRET"`.
+8. נתוני הדוגמה (לא חובה): בלשונית השירות מריצים פעם אחת `npm run db:seed`.
+
+> ‏**חשוב:** את `ENCRYPTION_KEY` אסור לאבד או לשנות. בלעדיו אי אפשר לפענח את הפרופילים והמסמכים. כדאי לשמור עותק במקום בטוח.
+
+### התקנה בטלפון
+
+אחרי שהאתר זמין בכתובת `https`:
+- **אנדרואיד (Chrome):** פותחים את הכתובת, לוחצים על ⋮ ובוחרים **התקנת אפליקציה**.
+- **אייפון (Safari):** פותחים את הכתובת, לוחצים על כפתור השיתוף ובוחרים **הוספה למסך הבית**.
+
+גם במסך **הגדרות** באפליקציה יש הוראות וכפתור התקנה.
 
 ## מבנה הקוד
 
