@@ -1,5 +1,6 @@
 // Definition of every profile field. "sensitive" fields are encrypted at rest and redacted before any AI call.
 import { DEGREES, POPULATION_GROUPS, SERVICE_TYPES, YES_NO } from "./i18n/he";
+import { FIELDS_OF_STUDY, INSTITUTIONS } from "./i18n/academic";
 
 export type ProfileFieldType = "text" | "textarea" | "email" | "tel" | "date" | "number" | "select" | "multiselect";
 
@@ -13,6 +14,9 @@ export interface ProfileFieldDef {
   help?: string;
   /** Counts toward the "profile completeness" indicator. */
   core?: boolean;
+  /** Suggestions shown while typing (free text is still allowed). */
+  suggestions?: string[];
+  placeholder?: string;
 }
 
 export type SectionKey = "personal" | "academic" | "service" | "socio" | "background" | "bank";
@@ -41,11 +45,13 @@ export const PROFILE_FIELDS: ProfileFieldDef[] = [
   { key: "citizenship", label: "אזרחות", section: "personal", type: "text", core: true },
   { key: "residesInPeriphery", label: "מתגורר/ת בפריפריה (לפי הגדרת המוסד / המדינה)", section: "personal", type: "select", options: YES_NO },
   // Academic
-  { key: "institution", label: "מוסד לימודים", section: "academic", type: "text", core: true },
+  { key: "institution", label: "מוסד לימודים", section: "academic", type: "text", core: true, suggestions: INSTITUTIONS, help: "התחילו להקליד ובחרו מהרשימה. אם המוסד לא מופיע, כתבו את שמו המלא." },
   { key: "degree", label: "סוג תואר", section: "academic", type: "select", options: DEGREES, core: true },
-  { key: "fieldOfStudy", label: "תחום / חוג לימודים", section: "academic", type: "text", core: true },
+  { key: "fieldOfStudy", label: "תחום / חוג לימודים", section: "academic", type: "text", core: true, suggestions: FIELDS_OF_STUDY, help: "בחרו מהרשימה או כתבו את שם החוג. בתואר דו-חוגי כתבו את שני החוגים, למשל: כלכלה ומדעי המדינה." },
   { key: "academicYear", label: "שנת לימודים (1, 2, 3...)", section: "academic", type: "number", core: true },
-  { key: "gpa", label: "ממוצע ציונים (0–100)", section: "academic", type: "number", core: true },
+  { key: "gpa", label: "ממוצע ציונים אקדמי (0–100)", section: "academic", type: "number", help: "בשנה א' לפני שיש ציונים — השאירו ריק. המערכת לא תפסול מלגות בגלל זה, ותסמן אותן לבדיקה." },
+  { key: "bagrutAverage", label: "ממוצע בגרות", section: "academic", type: "number", help: "מלגות רבות לשנה א' מתחשבות בבגרות" },
+  { key: "psychometricScore", label: "ציון פסיכומטרי (200–800)", section: "academic", type: "number" },
   { key: "studentIdNumber", label: "מספר סטודנט", section: "academic", type: "text" },
   { key: "firstGeneration", label: "דור ראשון להשכלה גבוהה במשפחה", section: "academic", type: "select", options: YES_NO },
   // Service

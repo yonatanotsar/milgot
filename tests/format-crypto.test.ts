@@ -11,6 +11,9 @@ describe("Israeli formatting", () => {
     expect(formatDate("2027-03-05")).toBe("05/03/2027");
     expect(parseIsraeliDate("5/3/2027")).toBe("2027-03-05");
     expect(parseIsraeliDate("31/02/2027")).toBeNull();
+    expect(parseIsraeliDate("31012024")).toBe("2024-01-31");
+    expect(parseIsraeliDate("31.1.2024")).toBe("2024-01-31");
+    expect(parseIsraeliDate(" 31 / 01 / 2024 ")).toBe("2024-01-31");
   });
   it("money defaults to shekels", () => {
     expect(formatMoney(5000)).toContain("₪");

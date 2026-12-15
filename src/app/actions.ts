@@ -100,6 +100,7 @@ export async function logoutAction() {
 
 export async function saveProfileAction(fd: FormData) {
   const u = await requireUser();
+  const previous = await getProfile(u.id);
   const values: Record<string, string> = {};
   const errors: string[] = [];
   for (const f of PROFILE_FIELDS) {
@@ -108,21 +109,30 @@ export async function saveProfileAction(fd: FormData) {
       continue;
     }
     let v = str(fd, f.key);
+    let err: string | null = null;
     if (v && f.type === "date") {
       const iso = parseIsraeliDate(v);
-      if (!iso) errors.push(`${f.label}: יש להזין תאריך בפורמט DD/MM/YYYY`);
+      if (!iso) err = `${f.label}: התאריך "${v}" אינו תקין. יש להזין יום/חודש/שנה, למשל 31/01/2024`;
       v = iso ?? "";
     }
-    if (v && f.key === "idNumber" && !/^\d{5,9}$/.test(v)) errors.push("מספר תעודת זהות צריך לכלול ספרות בלבד (עד 9 ספרות)");
-    if (v && f.key === "gpa" && (isNaN(+v) || +v < 0 || +v > 100)) errors.push("ממוצע הציונים צריך להיות מספר בין 0 ל-100");
-    if (v && f.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors.push("כתובת הדוא״ל אינה תקינה");
+    if (v && f.key === "idNumber" && !/^\d{5,9}$/.test(v)) err = "מספר תעודת זהות צריך לכלול ספרות בלבד (עד 9 ספרות)";
+    if (v && (f.key === "gpa" || f.key === "bagrutAverage") && (isNaN(+v) || +v < 0 || +v > 130)) err = `${f.label} צריך להיות מספר`;
+    if (v && f.key === "gpa" && +v > 100) err = "ממוצע הציונים האקדמי צריך להיות מספר בין 0 ל-100";
+    if (v && f.key === "psychometricScore" && (isNaN(+v) || +v < 200 || +v > 800)) err = "ציון פסיכומטרי צריך להיות בין 200 ל-800";
+    if (v && f.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) err = "כתובת הדוא״ל אינה תקינה";
+    if (err) {
+      // Keep the previous value of an invalid field; everything else the user typed is still saved.
+      errors.push(err);
+      if (previous[f.key] !== undefined) values[f.key] = previous[f.key];
+      continue;
+    }
     values[f.key] = v;
   }
-  if (errors.length) go("/profile", { err: errors.join(" · ") });
   await saveProfile(u.id, values);
   await audit(u.id, "profile.update");
   await refreshOpenApplications(u.id);
   revalidatePath("/", "layout");
+  if (errors.length) go("/profile", { err: `שאר הפרטים נשמרו. יש לתקן: ${errors.join(" · ")}` });
   go("/profile", { ok: "הפרופיל נשמר. כל הבקשות הפתוחות עודכנו בהתאם." });
 }
 

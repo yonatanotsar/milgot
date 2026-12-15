@@ -14,6 +14,8 @@ const PROFILE_PATTERNS: [RegExp, string][] = [
   [/(חוג|תחום\s*(ה)?לימודים|מגמה|field\s*of\s*study|major|faculty)/i, "fieldOfStudy"],
   [/(שנת\s*לימודים|academic\s*year|year\s*of\s*study)/i, "academicYear"],
   [/(סוג\s*(ה)?תואר|degree)/i, "degree"],
+  [/(בגרות|matriculation|bagrut)/i, "bagrutAverage"],
+  [/(פסיכומטרי|psychometric)/i, "psychometricScore"],
   [/(ממוצע|gpa|grade\s*average)/i, "gpa"],
   [/(מספר\s*סטודנט|student\s*id)/i, "studentIdNumber"],
   [/(סוג\s*שירות|שירות\s*צבאי|military\s*service|service\s*type)/i, "serviceType"],

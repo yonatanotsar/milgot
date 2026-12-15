@@ -68,3 +68,18 @@ describe("eligibility engine", () => {
     expect(priorityScore({ eligibility: 90, amount: 1, deadline: "2000-01-01", difficulty: "easy", volunteerCategory: "none" })).toBe(0);
   });
 });
+
+describe("first-year students without an academic GPA", () => {
+  it("marks a GPA requirement for verification instead of failing or blocking", () => {
+    const first = { ...profile, academicYear: "1", gpa: "", bagrutAverage: "105" };
+    const r = evaluateEligibility([{ kind: "min_gpa", value: 85 }], first, new Date("2026-12-15"));
+    expect(r.results[0].outcome).toBe("verify");
+    expect(r.results[0].explanationHe).toContain("בגרות 105");
+    expect(r.hasBlockingUnmet).toBe(false);
+  });
+  it("matches institution short names to full official names", () => {
+    expect(termsMatch("אוניברסיטת בן-גוריון", "אוניברסיטת בן-גוריון בנגב")).toBe(true);
+    expect(termsMatch("טכניון", "הטכניון – מכון טכנולוגי לישראל")).toBe(true);
+    expect(termsMatch("ספיר", "המכללה האקדמית ספיר")).toBe(true);
+  });
+});

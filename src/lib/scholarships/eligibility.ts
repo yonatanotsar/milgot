@@ -88,7 +88,13 @@ export function evaluateCriterion(c: Criterion, p: Profile, now = new Date()): C
     }
     case "min_gpa": {
       const g = parseFloat(p.gpa ?? "");
-      if (isNaN(g)) return missing("ממוצע ציונים");
+      if (isNaN(g)) {
+        if (p.academicYear === "1" || p.academicYear === "0") {
+          const alt = [p.bagrutAverage && `ממוצע בגרות ${p.bagrutAverage}`, p.psychometricScore && `פסיכומטרי ${p.psychometricScore}`].filter(Boolean).join(", ");
+          return r(c, "verify", `נדרש ממוצע ${c.value} לפחות. בשנה א' עדיין אין ממוצע אקדמי — יש לבדוק בתקנון אם מתחשבים בבגרות או בפסיכומטרי${alt ? ` (שלך: ${alt})` : ""}`);
+        }
+        return missing("ממוצע ציונים");
+      }
       return g >= c.value
         ? r(c, "met", `הממוצע שלך (${g}) עומד בדרישת המינימום (${c.value})`)
         : r(c, "unmet", `הממוצע שלך (${g}) נמוך מהנדרש (${c.value})`);

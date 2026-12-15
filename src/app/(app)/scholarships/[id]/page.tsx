@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/date-input";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
@@ -304,8 +305,8 @@ export default async function ScholarshipPage({ params, searchParams }: { params
                   ))}
                 </div>
                 <div>
-                  <Label htmlFor="deadline">מועד אחרון (DD/MM/YYYY)</Label>
-                  <Input id="deadline" name="deadline" defaultValue={s.deadline ? formatDate(s.deadline) : ""} placeholder="31/12/2026" />
+                  <Label htmlFor="deadline">מועד אחרון</Label>
+                  <DateInput id="deadline" name="deadline" defaultValue={s.deadline ? formatDate(s.deadline) : ""} />
                 </div>
                 <div>
                   <Label htmlFor="classificationReason">נימוק / מקור</Label>

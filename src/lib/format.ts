@@ -42,8 +42,9 @@ export function formatDateTime(input: Date | string | null | undefined, fallback
 
 /** Parses DD/MM/YYYY (or DD.MM.YYYY / YYYY-MM-DD) into YYYY-MM-DD. Returns null on invalid input. */
 export function parseIsraeliDate(input: string): string | null {
-  const s = input.trim();
-  let m = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(s);
+  const s = input.trim().replace(/\s+/g, "");
+  // Also accept digits only (31012024) and dots/dashes/spaces as separators.
+  let m = /^(\d{2})(\d{2})(\d{4})$/.exec(s) ?? /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(s);
   let y: number, mo: number, d: number;
   if (m) {
     d = +m[1];

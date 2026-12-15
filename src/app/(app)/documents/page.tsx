@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/date-input";
 import { desc, eq } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -101,7 +102,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                         <Label htmlFor={`v-${d.id}`} className="text-xs">
                           בתוקף עד (רשות)
                         </Label>
-                        <Input id={`v-${d.id}`} name="validUntil" placeholder="DD/MM/YYYY" className="w-32 py-1" />
+                        <div className="w-36"><DateInput id={`v-${d.id}`} name="validUntil" /></div>
                       </div>
                       <label className="flex items-center gap-1">
                         <input type="checkbox" name="confirm" required /> בדקתי שהמסמך נכון, עדכני ושייך לי

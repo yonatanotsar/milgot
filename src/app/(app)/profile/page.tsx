@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/date-input";
 import { requireUser } from "@/lib/auth";
 import { getProfile, profileCompleteness } from "@/lib/profile";
 import { PROFILE_FIELDS, SECTIONS, type SectionKey } from "@/lib/profile-fields";
@@ -60,9 +61,27 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
                         ))}
                       </div>
                     ) : f.type === "date" ? (
-                      <Input id={f.key} name={f.key} defaultValue={value ? formatDate(value) : ""} placeholder="DD/MM/YYYY" inputMode="numeric" className="ltr text-right" />
+                      <DateInput id={f.key} name={f.key} defaultValue={value ? formatDate(value) : ""} />
                     ) : (
-                      <Input id={f.key} name={f.key} type={f.type === "number" ? "number" : f.type} step={f.key === "gpa" ? "0.01" : undefined} defaultValue={value} />
+                      <>
+                        <Input
+                          id={f.key}
+                          name={f.key}
+                          type={f.type === "number" ? "number" : f.type}
+                          inputMode={f.type === "number" ? "decimal" : undefined}
+                          step={f.type === "number" ? "any" : undefined}
+                          list={f.suggestions ? `${f.key}-list` : undefined}
+                          autoComplete={f.suggestions ? "off" : undefined}
+                          defaultValue={value}
+                        />
+                        {f.suggestions && (
+                          <datalist id={`${f.key}-list`}>
+                            {f.suggestions.map((o) => (
+                              <option key={o} value={o} />
+                            ))}
+                          </datalist>
+                        )}
+                      </>
                     )}
                     {f.help && <p className="mt-1 text-xs text-slate-500">{f.help}</p>}
                   </div>

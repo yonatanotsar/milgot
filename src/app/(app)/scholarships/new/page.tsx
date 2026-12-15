@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/date-input";
 import { requireUser } from "@/lib/auth";
 import { Card, CardTitle, Flash, Input, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
@@ -60,8 +61,8 @@ export default async function NewScholarshipPage({ searchParams }: { searchParam
               </div>
             </div>
             <div>
-              <Label htmlFor="deadline">מועד אחרון (DD/MM/YYYY)</Label>
-              <Input id="deadline" name="deadline" placeholder="31/03/2027" />
+              <Label htmlFor="deadline">מועד אחרון</Label>
+              <DateInput id="deadline" name="deadline" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>

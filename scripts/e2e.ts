@@ -176,7 +176,7 @@ async function main() {
     console.log("\n2. פרופיל אישי (הזנה חד־פעמית)");
     const fill: Record<string, string> = {
       idNumber: "123456782",
-      dateOfBirth: "10/03/2001",
+
       phone: "0501234567",
       address: "הרצל 1",
       city: "באר שבע",
@@ -194,6 +194,10 @@ async function main() {
       volunteerExperience: "שנתיים של חונכות נוער בשכונה.",
     };
     for (const [k, v] of Object.entries(fill)) await page.fill(`#${k}`, v);
+    // Typing digits only on a phone keyboard: the slashes are added automatically.
+    await page.locator("#dateOfBirth").pressSequentially("10032001");
+    check((await page.inputValue("#dateOfBirth")) === "10/03/2001", "הקלדת תאריך בספרות בלבד מוסיפה לוכסנים אוטומטית");
+    check((await page.locator("#institution-list option").count()) > 10, "מוצגות הצעות למוסד הלימודים");
     await page.selectOption("#degree", "bachelor");
     await page.selectOption("#serviceType", "combat");
     await page.selectOption("#socioeconomicStatus", "low");
