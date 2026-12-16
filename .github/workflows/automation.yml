@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "all = queue + deadlines + discovery · queue = automation queue only · setup = first-time database setup (discovery sources) · samples = add sample scholarships"
+        description: "all = queue + deadlines + daily discovery · discovery = scan scholarship sources now · queue = automation queue only · setup = first-time database setup (discovery sources) · samples = add sample scholarships"
         default: all
         type: choice
-        options: [all, queue, setup, samples]
+        options: [all, discovery, queue, setup, samples]
 
 concurrency:
   group: automation
@@ -24,7 +24,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
@@ -53,4 +53,4 @@ jobs:
           npx tsx scripts/seed.ts ${{ github.event.inputs.task == 'setup' && '--sources-only' || '' }}
       - name: Run automation
         if: github.event.inputs.task != 'setup' && github.event.inputs.task != 'samples'
-        run: npx tsx scripts/automation.ts ${{ github.event.inputs.task == 'queue' && '--queue' || '' }}
+        run: npx tsx scripts/automation.ts ${{ github.event.inputs.task == 'queue' && '--queue' || '' }} ${{ github.event.inputs.task == 'discovery' && '--discovery' || '' }}

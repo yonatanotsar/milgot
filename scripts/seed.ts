@@ -160,6 +160,7 @@ const SOURCES = [
  *  Added to existing installations too (by URL). `query` on a page source = only follow links whose address contains it. */
 const PAGE_SOURCES = [
   { kind: "page", name: "Grantly — מאגר מלגות לסטודנטים", url: "https://grantly.co.il/scholarships", query: "/scholarship/", language: "he" },
+  { kind: "page", name: "Grantly — מלגות בלי התנדבות", url: "https://grantly.co.il/milgot/bli-hitnadvut", query: "/scholarship/", volunteerHint: "none", language: "he" },
   { kind: "page", name: "מכללת לוינסקי-וינגייט — מלגות חיצוניות", url: "https://www.l-w.ac.il/dekanat/external-scholarships/", language: "he" },
   { kind: "page", name: "המכללה האקדמית אשקלון — מלגות חיצוניות", url: "https://www.aac.ac.il/dean/%D7%93%D7%99%D7%A7%D7%90%D7%9F-%D7%94%D7%A1%D7%98%D7%95%D7%93%D7%A0%D7%98%D7%99%D7%9D/%D7%9E%D7%9C%D7%92%D7%95%D7%AA/%D7%9E%D7%9C%D7%92%D7%95%D7%AA-%D7%97%D7%99%D7%A6%D7%95%D7%A0%D7%99%D7%95%D7%AA/", language: "he" },
 ];

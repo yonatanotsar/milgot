@@ -87,6 +87,8 @@ export const discoverySources = pgTable("discovery_sources", {
   kind: text("kind").notNull(),
   url: text("url"),
   query: text("query"),
+  /** "none" when the source itself lists only scholarships without volunteering (e.g. a "no volunteering" category). */
+  volunteerHint: text("volunteer_hint"),
   language: text("language").notNull().default("he"),
   enabled: boolean("enabled").notNull().default(true),
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),

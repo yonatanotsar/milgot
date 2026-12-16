@@ -1,5 +1,6 @@
 // Background runner for the free hosting setup (runs in GitHub Actions; also works on any machine).
 //   npx tsx scripts/automation.ts              queue + deadline checks + daily discovery if due
+//   npx tsx scripts/automation.ts --discovery  also scan the scholarship sources now, even if a scan ran today
 //   npx tsx scripts/automation.ts --queue      only the automation queue (analysis, submission, OCR)
 // The runner executes browser automation and OCR that the web server queued. Every submission is
 // re-validated here against the same gate (complete, verified, explicitly approved) before it is sent.
@@ -97,7 +98,7 @@ async function main() {
   console.log(`[runner] טופלו ${n} משימות בתור`);
   if (!onlyQueue) {
     console.log("[runner] בדיקת מועדים:", JSON.stringify(await runDeadlineChecks()));
-    if (await discoveryDue()) {
+    if (process.argv.includes("--discovery") || (await discoveryDue())) {
       const r = await runDiscovery("scheduled");
       console.log(`[runner] סריקה: ${r.created} חדשות, ${r.updated} עודכנו`);
     }

@@ -58,3 +58,23 @@ describe("real-world page quirks", () => {
     expect(r.deadline).toBe("2026-12-15");
   });
 });
+
+describe("aggregator scholarship pages", () => {
+  const page =
+    "מלגת מנהלת הדיור · אגודת הסטודנטים · Grantly דלג לתוכן תיאור מלגת סיוע בשכר דירה. 4,240 ₪, או 6,360 ₪ במסלול עם 50 שעות מעורבות חברתית. התחייבות: במסלול המורחב: 50 שעות מעורבות חברתית עד 30.6.2027 תנאי סף מוסד: אוניברסיטת תל אביב, זכאות לסטודנטים. פרטים סגירה 18/12/2026 מסמכים נדרשים אישור לימודים. " +
+    "x".repeat(200) +
+    " מלגות דומות מלגת חונכות · פתוחה עד 31.12.2026 חובת התנדבות 120 שעות";
+  it("reads only the scholarship itself, its organisation and the closing date", async () => {
+    const { fromHeuristic } = await import("../src/lib/discovery/engine");
+    const r = fromHeuristic("https://grantly.co.il/scholarship/1", "מלגת מנהלת הדיור", page, null);
+    expect(r.organization).toBe("אגודת הסטודנטים");
+    expect(r.deadline).toBe("2026-12-18");
+    expect(r.volunteerCategory).toBe("none"); // basic track has no volunteering
+    expect(r.volunteerFlexible).toBe(true);
+    expect(r.volunteerHours).toBe(50);
+  });
+  it("still marks a real obligation as required", async () => {
+    const { classifyVolunteering } = await import("../src/lib/scholarships/classify");
+    expect(classifyVolunteering("המלגה מותנית ב-120 שעות התנדבות בקהילה").category).toBe("required");
+  });
+});

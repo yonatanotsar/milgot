@@ -96,6 +96,19 @@ export function classifyVolunteering(text: string): VolunteerClassification {
       evidence,
     };
   }
+  // "4,240 ₪, or 6,360 ₪ in the track with 50 hours": the basic track has no obligation — volunteering is optional.
+  const optional = /(או\s+[\d,.]+\s*(₪|ש"ח|שקלים)?\s*(במסלול\s+)?עם\s+\d+\s*שעות|במסלול\s+ה?(מורחב|מוגדל)[^.]{0,40}שעות|תוספת\s+(של\s+)?[\d,.]+\s*(₪|ש"ח)?\s*(למי\s+ש|תמורת|עבור)[^.]{0,30}(שעות|התנדבות|מעורבות))/.exec(text);
+  if (positive && optional) {
+    return {
+      category: "none",
+      reasonHe: `המקור מציין מסלול בסיסי ללא התנדבות; התנדבות${hours ? ` (${hours} שעות)` : ""} נדרשת רק במסלול מורחב לבחירתך: "${snippet(text, optional.index, optional[0].length)}".`,
+      hours,
+      type: [...types].join(", ") || null,
+      remote,
+      flexible: true,
+      evidence: [...evidence, snippet(text, optional.index, optional[0].length)],
+    };
+  }
   if (positive) {
     return {
       category: "required",

@@ -155,13 +155,27 @@ export function fromExtraction(e: ExtractedScholarship, sourceText: string | nul
   };
 }
 
-export function fromHeuristic(url: string, title: string, text: string, sourceId: string | null): NewScholarship {
+/** Aggregator pages end with "similar scholarships"; that part describes other scholarships and must not be read as this one. */
+export function mainContent(text: string): string {
+  const cut = text.search(/מלגות\s+דומות|מלגות\s+נוספות\s+שעשויות|Similar\s+scholarships/i);
+  return cut > 200 ? text.slice(0, cut) : text;
+}
+
+/** "Name · Organisation · Site" at the top of the page text, when present. */
+function organizationFromText(title: string, text: string): string | null {
+  const esc = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`^\\s*${esc}\\s*·\\s*([^·\\n]{2,100}?)\\s*·`).exec(text);
+  return m ? m[1].trim() : null;
+}
+
+export function fromHeuristic(url: string, title: string, fullText: string, sourceId: string | null): NewScholarship {
+  const text = mainContent(fullText);
   const h = heuristicExtract(title, text);
   const vol = classifyVolunteering(text);
   return {
     name: h.name,
     nameOriginal: h.language === "en" ? h.name : null,
-    organization: new URL(url).hostname.replace(/^www\./, ""),
+    organization: organizationFromText(title, text) ?? new URL(url).hostname.replace(/^www\./, ""),
     description:
       h.language === "en"
         ? "המלגה פורסמה באנגלית. לתרגום אוטומטי של התיאור והדרישות לעברית יש להגדיר את שירות ה-AI, או לפתוח את עמוד המקור."
@@ -246,7 +260,12 @@ export async function upsertScholarship(rec: NewScholarship, log?: RunLog): Prom
 }
 
 /** Process one URL: fetch, extract (AI or heuristic), upsert. Returns ids of created/updated scholarships. */
-export async function processUrl(url: string, sourceId: string | null, log: RunLog, opts: { skipIfUnchangedHash?: string | null } = {}) {
+export async function processUrl(
+  url: string,
+  sourceId: string | null,
+  log: RunLog,
+  opts: { skipIfUnchangedHash?: string | null; volunteerHint?: { category: "none"; sourceName: string } | null } = {},
+) {
   const page = await fetchPage(url);
   const hash = sha256(page.text);
   if (opts.skipIfUnchangedHash && opts.skipIfUnchangedHash === hash) {
@@ -270,6 +289,11 @@ export async function processUrl(url: string, sourceId: string | null, log: RunL
     log.add(`חילוץ מבוסס כללים מ-${url}: ${records.length ? "נמצאה מלגה" : "לא נמצא תוכן של מלגה"}`);
   }
   for (const r of records) {
+    // The page is silent about volunteering, but the source lists it as a scholarship without volunteering: say so and where it came from.
+    if (opts.volunteerHint && r.volunteerCategory === "needs_verification") {
+      r.volunteerCategory = "none";
+      r.classificationReason = `בעמוד המלגה לא נמצאה דרישת התנדבות, והמקור "${opts.volunteerHint.sourceName}" מסווג אותה כמלגה בלי התנדבות. מומלץ לוודא באתר הרשמי לפני ההגשה.`;
+    }
     const res = await upsertScholarship(r, log);
     if (res.created) created.push(res.id);
     else if (res.changed) updated.push(res.id);
@@ -288,7 +312,8 @@ export function looksLikeScholarshipPage(title: string, text: string) {
 }
 
 const RECHECK_DAYS = 7;
-const MAX_LINKS_PER_SOURCE = 25;
+/** A click in the app waits for the scan, so it stays short; the scheduled runner has time for big lists. */
+const maxLinksPerSource = () => (process.env.MILGOT_RUNNER === "1" ? 400 : 25);
 
 /** Follows links (from a list page or a feed), skipping ones checked in the last week. */
 async function processLinks(links: PageLink[], src: DiscoverySource, log: RunLog) {
@@ -298,12 +323,14 @@ async function processLinks(links: PageLink[], src: DiscoverySource, log: RunLog
   const recent = new Set(
     (await db.select({ url: discoveredUrls.url }).from(discoveredUrls).where(and(inArray(discoveredUrls.url, links.map((l) => l.url).concat("")), gt(discoveredUrls.checkedAt, since)))).map((r) => r.url),
   );
-  const todo = links.filter((l) => !recent.has(l.url)).slice(0, MAX_LINKS_PER_SOURCE);
+  const todo = links.filter((l) => !recent.has(l.url)).slice(0, maxLinksPerSource());
   log.add(`"${src.name}": ${links.length} קישורים למלגות, ${todo.length} לבדיקה עכשיו`);
   for (const l of todo) {
     let result = "no_scholarship";
     try {
-      const r = await processUrl(l.url, src.id, log);
+      const r = await processUrl(l.url, src.id, log, {
+        volunteerHint: src.volunteerHint === "none" ? { category: "none", sourceName: src.name } : null,
+      });
       created.push(...r.created);
       updated.push(...r.updated);
       if (r.created.length || r.updated.length || r.found) result = "scholarship";

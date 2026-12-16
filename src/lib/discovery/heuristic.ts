@@ -42,7 +42,10 @@ export function heuristicExtract(title: string, text: string): HeuristicResult {
   }
   let deadline: string | null = null;
   // The first deadline-like date wins (pages often list related scholarships further down). Two-digit years are 20YY.
-  const dl = /(מועד\s+אחרון|עד\s+(?:לתאריך|ליום)?|תאריך\s+אחרון|סגירה|נסגרת|deadline|until|by)[^\d]{0,25}(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/i.exec(text);
+  const DATE = String.raw`[^\d]{0,25}(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)`;
+  const dl =
+    new RegExp(String.raw`(מועד\s+(?:ה)?אחרון|תאריך\s+אחרון|סגירה|נסגרת|deadline)` + DATE, "i").exec(text) ??
+    new RegExp(String.raw`(עד\s+(?:לתאריך|ליום)?|until|by)` + DATE, "i").exec(text);
   if (dl) deadline = parseIsraeliDate(`${dl[2]}/${dl[3]}/${dl[4].length === 2 ? `20${dl[4]}` : dl[4]}`);
   const requiredDocuments = DOC_KEYWORDS.filter(([re]) => re.test(text)).map(([, t]) => t);
   return { name: title || "מלגה ללא כותרת", amount, currency, amountText, deadline, requiredDocuments, language };

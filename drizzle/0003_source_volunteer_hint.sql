@@ -1,0 +1,1 @@
+ALTER TABLE "discovery_sources" ADD COLUMN "volunteer_hint" text;
