@@ -389,6 +389,8 @@ export async function runDiscovery(trigger: "manual" | "scheduled" = "manual", o
   await expireClosedScholarships();
   if (created.length) await notifyNewScholarships(created);
   log.add(`הסתיים: ${created.length} חדשות, ${updated.length} עודכנו`);
+  // Also to the server log, so a run can be checked from the hosting dashboard.
+  console.log(`[discovery] ${trigger}: ${sources.length} sources, ${created.length} new, ${updated.length} updated`);
   await db
     .update(discoveryRuns)
     .set({ status: "done", found: created.length + updated.length, created: created.length, updated: updated.length, log: log.lines, finishedAt: new Date() })
