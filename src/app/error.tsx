@@ -1,8 +1,11 @@
 "use client";
 import { useEffect } from "react";
+import { reloadIfOutdated } from "@/components/app-freshness";
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
+    // The most common cause: a new version was published while the app was open. Then a reload fixes it by itself.
+    void reloadIfOutdated();
     // Report to the server log (no personal data) so the problem can be found and fixed.
     fetch("/api/client-error", {
       method: "POST",

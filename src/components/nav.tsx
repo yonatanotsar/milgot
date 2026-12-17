@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { cn } from "./ui";
 
@@ -18,8 +19,14 @@ const ITEMS: { href: string; label: string; icon: string }[] = [
 
 export function NavLinks({ unread, missing }: { unread: number; missing: number }) {
   const path = usePathname();
+  const ref = useRef<HTMLElement>(null);
+  // The phone menu is a <details>; close it once the new page is shown.
+  useEffect(() => {
+    const d = ref.current?.closest("details");
+    if (d) d.open = false;
+  }, [path]);
   return (
-    <nav className="flex flex-col gap-1">
+    <nav ref={ref} className="flex flex-col gap-1">
       {ITEMS.map((i) => {
         const active = path === i.href || path.startsWith(`${i.href}/`);
         const count = i.href === "/notifications" ? unread : i.href === "/missing" ? missing : 0;

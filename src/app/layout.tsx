@@ -5,6 +5,7 @@ import "@fontsource/heebo/500.css";
 import "@fontsource/heebo/700.css";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/pwa";
+import { AppFreshness } from "@/components/app-freshness";
 
 export const metadata: Metadata = {
   title: "מלגות — איתור והגשה חכמה של מלגות",
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen">
         {children}
         <ServiceWorkerRegister />
+        <AppFreshness />
       </body>
     </html>
   );
