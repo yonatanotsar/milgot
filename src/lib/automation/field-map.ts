@@ -29,6 +29,8 @@ const PROFILE_PATTERNS: [RegExp, string][] = [
 ];
 
 const DOC_PATTERNS: [RegExp, string][] = [
+  [/(בגרות|matriculation|bagrut)/i, "bagrut_certificate"],
+  [/(פסיכומטרי|psychometric)/i, "psychometric_score"],
   [/(גיליון\s*ציונים|ציונים|transcript|grades)/i, "transcript"],
   [/(אישור\s*לימודים|student\s*(status|confirmation)|enrollment)/i, "student_confirmation"],
   [/(תעודת\s*זהות|ספח|id\s*(card|copy))/i, "id_card"],

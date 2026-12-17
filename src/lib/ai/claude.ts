@@ -100,7 +100,7 @@ export const ExtractedScholarshipSchema = z.object({
   criteria: z.array(CriterionSchema),
   requiredDocuments: z
     .array(z.string())
-    .describe("סוגי מסמכים מתוך: id_card, student_confirmation, transcript, bank_confirmation, military_confirmation, income_documents, recommendation_letter, tuition_invoice, cv, certificate, motivation_letter, other"),
+    .describe("סוגי מסמכים מתוך: id_card, student_confirmation, transcript, bagrut_certificate, psychometric_score, bank_confirmation, military_confirmation, income_documents, recommendation_letter, tuition_invoice, cv, certificate, motivation_letter, other"),
   essayQuestions: z.array(z.string()).describe("שאלות פתוחות / חיבורים שנדרשים בבקשה, בעברית"),
   difficulty: z.enum(["easy", "medium", "hard"]),
   fieldsOfStudy: z.array(z.string()),

@@ -73,3 +73,22 @@ describe("submission guard", () => {
     expect(canSubmit({ ...app, missing: partial.missing, answers: partial.answers }, s, "user_click").ok).toBe(false);
   });
 });
+
+describe("first-year students without grades", () => {
+  const bagrut = { id: "b1", type: "bagrut_certificate", status: "verified", fileName: "bagrut.pdf" };
+  it("attach the bagrut certificate instead of a transcript, and say so", () => {
+    const r = computeApplication("a1", s, { fullName: "x", phone: "050", academicYear: "1" }, [bagrut], {});
+    expect(r.answers.doc_transcript.documentId).toBe("b1");
+    expect(r.answers.doc_transcript.value).toContain("במקום גיליון ציונים");
+    expect(r.missing.some((m) => m.key === "doc:transcript")).toBe(false);
+  });
+  it("tell what to upload when nothing is there yet", () => {
+    const r = computeApplication("a1", s, { fullName: "x", phone: "050", academicYear: "1" }, [], {});
+    expect(r.missing.find((m) => m.key === "doc:transcript")?.labelHe).toContain("תעודת בגרות");
+  });
+  it("do not substitute for students who already have grades", () => {
+    const r = computeApplication("a1", s, { fullName: "x", phone: "050", academicYear: "2", gpa: "85" }, [bagrut], {});
+    expect(r.answers.doc_transcript).toBeUndefined();
+    expect(r.missing.some((m) => m.key === "doc:transcript")).toBe(true);
+  });
+});

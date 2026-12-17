@@ -14,6 +14,8 @@ export interface HeuristicResult {
 
 const DOC_KEYWORDS: [RegExp, string][] = [
   [/גיליון\s+ציונים|transcript/i, "transcript"],
+  [/תעודת\s+בגרות|ציוני\s+בגרות|matriculation\s+certificate/i, "bagrut_certificate"],
+  [/(ציון|אישור|תוצאות)\s+(ה)?(מבחן\s+ה)?פסיכומטרי|psychometric\s+(test\s+)?(score|results)/i, "psychometric_score"],
   [/אישור\s+לימודים|proof\s+of\s+enrollment|student\s+status/i, "student_confirmation"],
   [/צילום\s+תעודת\s+זהות|ספח|copy\s+of\s+id/i, "id_card"],
   [/אישור\s+(ניהול\s+)?חשבון\s+בנק|bank\s+account\s+confirmation/i, "bank_confirmation"],

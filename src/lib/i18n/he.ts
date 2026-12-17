@@ -71,6 +71,8 @@ export const DOCUMENT_TYPES: Record<string, string> = {
   id_card: "תעודת זהות (כולל ספח)",
   student_confirmation: "אישור לימודים",
   transcript: "גיליון ציונים",
+  bagrut_certificate: "תעודת בגרות",
+  psychometric_score: "אישור ציון פסיכומטרי",
   bank_confirmation: "אישור ניהול חשבון בנק",
   military_confirmation: "אישור שירות צבאי / לאומי (תעודת שחרור)",
   income_documents: "מסמכי הכנסה (תלושים / שומה)",

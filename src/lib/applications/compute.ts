@@ -50,6 +50,23 @@ function pickDocument(docs: DocLite[], type: string): DocLite | undefined {
   return docs.find((d) => d.type === type && d.status === "verified") ?? docs.find((d) => d.type === type && d.status === "uploaded");
 }
 
+/** A first-year student has no university grades yet; the bagrut certificate or psychometric score is what they can show. */
+export const TRANSCRIPT_SUBSTITUTES = ["bagrut_certificate", "psychometric_score"] as const;
+
+export function isFirstYear(profile: Profile): boolean {
+  const y = Number(profile.academicYear);
+  return !profile.gpa && Number.isFinite(y) && y <= 1;
+}
+
+/** The document to attach for a requested type; for a first-year student, a bagrut / psychometric document stands in for a transcript. */
+function pickForField(docs: DocLite[], type: string, profile: Profile): { doc?: DocLite; substitute?: string } {
+  const doc = pickDocument(docs, type);
+  if (doc || type !== "transcript" || !isFirstYear(profile)) return { doc };
+  const subs = TRANSCRIPT_SUBSTITUTES.map((t) => pickDocument(docs, t)).filter((d): d is DocLite => !!d);
+  const best = subs.find((d) => d.status === "verified") ?? subs[0];
+  return best ? { doc: best, substitute: best.type } : {};
+}
+
 export interface ComputeResult {
   answers: Record<string, Answer>;
   missing: MissingItem[];
@@ -78,16 +95,19 @@ export function computeApplication(
     let done = false;
 
     if (f.type === "file" && f.documentType) {
-      const doc = pickDocument(docs, f.documentType);
+      const { doc, substitute } = pickForField(docs, f.documentType, profile);
       const label = DOCUMENT_TYPES[f.documentType] ?? f.labelHe;
       if (!doc) {
-        if (f.required) missing.push({ kind: "document", key: `doc:${f.documentType}`, labelHe: label, fieldKey: f.key });
+        const firstYearNote = f.documentType === "transcript" && isFirstYear(profile) ? " (בשנה א' אפשר להעלות תעודת בגרות או אישור ציון פסיכומטרי)" : "";
+        if (f.required) missing.push({ kind: "document", key: `doc:${f.documentType}`, labelHe: label + firstYearNote, fieldKey: f.key });
       } else {
         const verified = doc.status === "verified";
-        answers[f.key] = { value: doc.fileName, source: "document", verified, documentId: doc.id, updatedAt: now };
+        // Said openly in the application: this is the bagrut / psychometric document, sent because there are no grades yet.
+        const value = substitute ? `${doc.fileName} — ${DOCUMENT_TYPES[substitute]} (במקום גיליון ציונים: סטודנט/ית בשנה א')` : doc.fileName;
+        answers[f.key] = { value, source: "document", verified, documentId: doc.id, updatedAt: now };
         if (verified) done = true;
         else if (f.required)
-          missing.push({ kind: "document_unverified", key: `docverify:${f.documentType}`, labelHe: `אימות המסמך: ${label}`, fieldKey: f.key });
+          missing.push({ kind: "document_unverified", key: `docverify:${f.documentType}`, labelHe: `אימות המסמך: ${substitute ? DOCUMENT_TYPES[substitute] : label}`, fieldKey: f.key });
       }
     } else if (f.type === "essay") {
       if (prev && prev.value.trim()) {
