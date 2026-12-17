@@ -24,16 +24,53 @@ export const ALLOWED_MIME = new Set([
   "text/plain",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "image/heic",
+  "image/heif",
 ]);
+
+const BY_EXTENSION: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+  txt: "text/plain",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+/**
+ * Phones often send files without a type, or as "application/octet-stream" (e.g. a PDF saved from a university app).
+ * The real type is taken from the file's first bytes, then from its extension.
+ */
+export function detectMimeType(data: Buffer, fileName: string, declared: string): string {
+  const head = data.subarray(0, 16);
+  if (head.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "image/jpeg";
+  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (head.subarray(0, 4).toString("latin1") === "RIFF" && head.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  if (head.subarray(4, 8).toString("latin1") === "ftyp" && /^(heic|heix|hevc|mif1|msf1|heim|heis)$/.test(head.subarray(8, 12).toString("latin1"))) return "image/heic";
+  if (ALLOWED_MIME.has(declared)) return declared;
+  const ext = fileName.toLowerCase().split(".").pop() ?? "";
+  return BY_EXTENSION[ext] ?? declared;
+}
 
 export async function storeDocument(userId: string, input: { type: string; fileName: string; mimeType: string; data: Buffer; notes?: string }) {
   if (!DOCUMENT_TYPES[input.type]) throw new Error("סוג מסמך לא מוכר");
   if (input.data.length === 0) throw new Error("הקובץ ריק");
   if (input.data.length > MAX_UPLOAD_BYTES) throw new Error("הקובץ גדול מדי (מקסימום 15MB)");
+  input = { ...input, mimeType: detectMimeType(input.data, input.fileName, input.mimeType) };
   if (!ALLOWED_MIME.has(input.mimeType)) throw new Error("סוג הקובץ אינו נתמך. ניתן להעלות PDF, תמונה, Word או טקסט");
   // OCR needs the tesseract binary; in queue mode it runs in the background runner instead of the web server.
-  const deferOcr = queueMode() && input.mimeType.startsWith("image/");
-  const { text, method } = deferOcr ? { text: null, method: "ocr-pending" } : await extractText(input.data, input.mimeType);
+  const heic = input.mimeType === "image/heic" || input.mimeType === "image/heif";
+  const deferOcr = queueMode() && input.mimeType.startsWith("image/") && !heic;
+  const { text, method } = heic
+    ? { text: null, method: "ללא קריאת טקסט (תמונת HEIC)" }
+    : deferOcr
+      ? { text: null, method: "ocr-pending" }
+      : await extractText(input.data, input.mimeType);
   const [row] = await db
     .insert(documents)
     .values({

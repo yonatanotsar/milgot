@@ -138,29 +138,6 @@ export async function saveProfileAction(fd: FormData) {
 
 // ---------------- Documents ----------------
 
-export async function uploadDocumentAction(fd: FormData) {
-  const u = await requireUser();
-  const file = fd.get("file");
-  const type = str(fd, "type");
-  const back = str(fd, "back") || "/documents";
-  if (!(file instanceof File) || file.size === 0) go(back, { err: "לא נבחר קובץ להעלאה" });
-  try {
-    const doc = await storeDocument(u.id, {
-      type,
-      fileName: file.name,
-      mimeType: file.type || "application/octet-stream",
-      data: Buffer.from(await file.arrayBuffer()),
-      notes: str(fd, "notes") || undefined,
-    });
-    await audit(u.id, "document.upload", "document", doc.id, { type });
-    await refreshOpenApplications(u.id);
-  } catch (e) {
-    go(back, { err: errMessage(e) });
-  }
-  revalidatePath("/", "layout");
-  go(back, { ok: `המסמך "${DOCUMENT_TYPES[type] ?? type}" הועלה. יש לאמת אותו כדי שישמש בבקשות.` });
-}
-
 export async function verifyDocumentAction(fd: FormData) {
   const u = await requireUser();
   const id = str(fd, "id");

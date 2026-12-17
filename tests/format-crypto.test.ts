@@ -33,3 +33,14 @@ describe("encryption", () => {
     expect(() => decryptBuffer(b)).toThrow();
   });
 });
+
+describe("uploaded file type detection", () => {
+  it("recognises a PDF or photo that the phone sent without a type", async () => {
+    const { detectMimeType } = await import("../src/lib/documents");
+    expect(detectMimeType(Buffer.from("%PDF-1.7\n..."), "אישור", "application/octet-stream")).toBe("application/pdf");
+    expect(detectMimeType(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]), "photo", "")).toBe("image/jpeg");
+    expect(detectMimeType(Buffer.from("\0\0\0\x18ftypheic\0\0", "latin1"), "IMG_1.HEIC", "")).toBe("image/heic");
+    expect(detectMimeType(Buffer.from("שלום"), "notes.txt", "")).toBe("text/plain");
+    expect(detectMimeType(Buffer.from("MZ..."), "app.exe", "application/x-msdownload")).toBe("application/x-msdownload");
+  });
+});

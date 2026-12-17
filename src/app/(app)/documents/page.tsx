@@ -6,7 +6,8 @@ import { documents } from "@/lib/db/schema";
 import { Badge, Card, CardTitle, Empty, Flash, Input, Label, PageHeader, Select } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { FileInput } from "@/components/file-input";
-import { deleteDocumentAction, uploadDocumentAction, verifyDocumentAction } from "@/app/actions";
+import { UploadForm } from "@/components/upload-form";
+import { deleteDocumentAction, verifyDocumentAction } from "@/app/actions";
 import { DOCUMENT_STATUS, DOCUMENT_TYPES } from "@/lib/i18n/he";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { documentText } from "@/lib/documents";
@@ -30,8 +31,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
       <Flash ok={sp.ok} err={sp.err} />
       <Card className="mb-6" id="upload">
         <CardTitle>העלאת מסמך</CardTitle>
-        <form action={uploadDocumentAction} className="grid gap-3 sm:grid-cols-4 sm:items-end">
-          <input type="hidden" name="back" value={back} />
+        <UploadForm back={back}>
           <div>
             <Label htmlFor="type">סוג המסמך</Label>
             <Select id="type" name="type" defaultValue={sp.type ?? "transcript"} required>
@@ -44,14 +44,13 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           </div>
           <div className="sm:col-span-2">
             <Label htmlFor="file">קובץ (PDF, תמונה, Word או טקסט, עד 15MB)</Label>
-            <FileInput id="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.doc,.docx" />
+            <FileInput id="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.txt,.doc,.docx,application/pdf,image/*" />
           </div>
-          <SubmitButton pendingText="מעלה…">העלאה</SubmitButton>
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-4 sm:order-last">
             <Label htmlFor="notes">הערה (רשות)</Label>
             <Input id="notes" name="notes" placeholder="למשל: גיליון ציונים לסמסטר א׳" />
           </div>
-        </form>
+        </UploadForm>
         {back !== "/documents" && <p className="mt-2 text-xs text-slate-500">לאחר ההעלאה תוחזרו לבקשה.</p>}
       </Card>
       {docs.length === 0 ? (
