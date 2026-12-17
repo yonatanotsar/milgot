@@ -15,7 +15,16 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "פג תוקף ההתחברות. יש להתחבר מחדש ולנסות שוב." }, { status: 401 });
   let fd: FormData;
   try {
-    fd = await req.formData();
+    if ((req.headers.get("content-type") ?? "").includes("application/json")) {
+      // Fallback used by the upload form when a multipart upload fails to leave the phone.
+      const b = (await req.json()) as { type?: string; notes?: string; fileName?: string; mimeType?: string; data?: string };
+      fd = new FormData();
+      fd.set("type", b.type ?? "");
+      fd.set("notes", b.notes ?? "");
+      fd.set("file", new File([Buffer.from(b.data ?? "", "base64")], b.fileName || "document", { type: b.mimeType ?? "" }));
+    } else {
+      fd = await req.formData();
+    }
   } catch (e) {
     console.error("[upload] could not read the request", e);
     return NextResponse.json({ error: "הקובץ לא הגיע בשלמותו. בדקו את החיבור לאינטרנט ונסו שוב." }, { status: 400 });
