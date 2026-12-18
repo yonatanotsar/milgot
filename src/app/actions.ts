@@ -12,7 +12,8 @@ import { env } from "@/lib/env";
 import { PROFILE_FIELDS } from "@/lib/profile-fields";
 import { getProfile, saveProfile } from "@/lib/profile";
 import { parseIsraeliDate } from "@/lib/format";
-import { deleteDocument, storeDocument } from "@/lib/documents";
+import { deleteDocument } from "@/lib/documents";
+import { createUploadToken, revokeUploadTokens } from "@/lib/upload-tokens";
 import {
   AppError,
   approveDraft,
@@ -485,6 +486,21 @@ export async function saveSettingsAction(fd: FormData) {
     .where(eq(users.id, u.id));
   await audit(u.id, "settings.update");
   go("/settings", { ok: "ההגדרות נשמרו" });
+}
+
+/** Creates an upload code for an assistant; returned to the page once, never stored in clear. */
+export async function createUploadTokenAction(): Promise<{ token: string; expiresAt: string }> {
+  const u = await requireUser();
+  const { token, expiresAt } = await createUploadToken(u.id);
+  await audit(u.id, "upload_code.create");
+  return { token, expiresAt: expiresAt.toISOString() };
+}
+
+export async function revokeUploadTokensAction() {
+  const u = await requireUser();
+  await revokeUploadTokens(u.id);
+  await audit(u.id, "upload_code.revoke");
+  go("/settings", { ok: "כל קודי ההעלאה בוטלו" });
 }
 
 export async function changePasswordAction(fd: FormData) {

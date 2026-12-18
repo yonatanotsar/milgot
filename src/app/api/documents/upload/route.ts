@@ -5,13 +5,16 @@ import { storeDocument } from "@/lib/documents";
 import { audit } from "@/lib/audit";
 import { refreshOpenApplications } from "@/lib/applications/service";
 import { DOCUMENT_TYPES } from "@/lib/i18n/he";
+import { userFromUploadToken } from "@/lib/upload-tokens";
 
 /**
  * Document upload as a plain HTTP endpoint (used by the upload form). Unlike a server action it keeps working
  * in a page that was opened before a new version was deployed, and every failure comes back as a Hebrew message.
  */
 export async function POST(req: Request) {
-  const user = await currentUser();
+  // Signed-in user, or an upload code from Settings (lets an assistant upload documents for the user, nothing else).
+  const viaToken = !(await currentUser()) && req.headers.has("authorization");
+  const user = (await currentUser()) ?? (await userFromUploadToken(req.headers.get("authorization")));
   if (!user) return NextResponse.json({ error: "פג תוקף ההתחברות. יש להתחבר מחדש ולנסות שוב." }, { status: 401 });
   let fd: FormData;
   try {
@@ -40,7 +43,7 @@ export async function POST(req: Request) {
       data: Buffer.from(await file.arrayBuffer()),
       notes: String(fd.get("notes") ?? "").trim() || undefined,
     });
-    await audit(user.id, "document.upload", "document", doc.id, { type });
+    await audit(user.id, viaToken ? "document.upload_by_code" : "document.upload", "document", doc.id, { type });
     await refreshOpenApplications(user.id).catch((e) => console.error("[upload] refreshing applications failed", e));
     revalidatePath("/", "layout");
     return NextResponse.json({ ok: `המסמך "${DOCUMENT_TYPES[type] ?? type}" הועלה. יש לאמת אותו כדי שישמש בבקשות.` });

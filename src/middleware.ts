@@ -6,6 +6,8 @@ const PUBLIC = ["/login", "/register", "/demo-forms", "/api/demo-forms", "/api/c
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next();
+  // Upload with an upload code (Authorization header): the route itself checks the code.
+  if (pathname === "/api/documents/upload" && req.headers.get("authorization")?.startsWith("Bearer mlg_up_")) return NextResponse.next();
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const userId = token ? await verifySession(token) : null;
   if (!userId) {

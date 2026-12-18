@@ -310,3 +310,15 @@ export type DocumentRow = typeof documents.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type DiscoverySource = typeof discoverySources.$inferSelect;
 export type AutomationJob = typeof automationJobs.$inferSelect;
+
+/** Short-lived codes that let an assistant (e.g. Claude) upload documents to a user's account — upload only, nothing else. */
+export const uploadTokens = pgTable("upload_tokens", {
+  id: id(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  uses: integer("uses").notNull().default(0),
+  createdAt: createdAt(),
+});

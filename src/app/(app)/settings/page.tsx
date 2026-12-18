@@ -8,6 +8,7 @@ import { changePasswordAction, saveSettingsAction } from "@/app/actions";
 import { formatDateTime } from "@/lib/format";
 import { env } from "@/lib/env";
 import { InstallAppCard } from "@/components/pwa";
+import { UploadCodeCard } from "@/components/upload-code";
 
 const ACTIONS: Record<string, string> = {
   "auth.register": "הרשמה",
@@ -16,6 +17,9 @@ const ACTIONS: Record<string, string> = {
   "auth.password_change": "שינוי סיסמה",
   "profile.update": "עדכון פרופיל",
   "document.upload": "העלאת מסמך",
+  "document.upload_by_code": "העלאת מסמך באמצעות קוד העלאה",
+  "upload_code.create": "יצירת קוד העלאה",
+  "upload_code.revoke": "ביטול קודי העלאה",
   "document.verify": "אימות מסמך",
   "document.reject": "סימון מסמך כלא תקין",
   "document.delete": "מחיקת מסמך",
@@ -43,6 +47,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Flash ok={sp.ok} err={sp.err} />
       <div className="mb-6">
         <InstallAppCard />
+      </div>
+      <div className="mb-6">
+        <UploadCodeCard />
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
