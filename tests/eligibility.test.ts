@@ -22,6 +22,10 @@ describe("bilingual matching", () => {
   it("matches Hebrew and English synonyms", () => {
     expect(termsMatch("computer science", "מדעי המחשב")).toBe(true);
     expect(termsMatch("Technion", "הטכניון")).toBe(true);
+    expect(termsMatch("הנדסה", "הנדסת חשמל")).toBe(true);
+    expect(termsMatch("מדעי הטבע", "פיזיקה")).toBe(true);
+    expect(termsMatch("הנדסה", "רפואה")).toBe(false);
+    expect(termsMatch("מדעי הטבע", "הנדסת חשמל")).toBe(false);
     expect(termsMatch("רפואה", "מדעי המחשב")).toBe(false);
   });
 });

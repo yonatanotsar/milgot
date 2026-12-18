@@ -6,6 +6,10 @@ describe("volunteering classification", () => {
     expect(classifyVolunteering("המלגה ניתנת על בסיס הישגים, ללא חובת התנדבות.").category).toBe("none");
     expect(classifyVolunteering("No volunteering is required for this award.").category).toBe("none");
   });
+  it("\"בלי שעות התנדבות\" → none", () => {
+    expect(classifyVolunteering("מלגה ללוחמים משוחררים. בלי שעות התנדבות.").category).toBe("none");
+    expect(classifyVolunteering("כ-15,000 זוכים בשנה, בלי חובת התנדבות.").category).toBe("none");
+  });
   it("volunteer hours → required, with hours extracted", () => {
     const r = classifyVolunteering("המלגה מותנית ב-120 שעות התנדבות בשנה");
     expect(r.category).toBe("required");

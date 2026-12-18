@@ -104,12 +104,24 @@ export function expandTerm(term: string): string[] {
   return [...out];
 }
 
+/** Broad fields of study and the specific fields they include (e.g. "הנדסה" includes "הנדסת חשמל"). */
+const BROADER_FIELDS: [string, RegExp][] = [
+  ["הנדסה", /^הנדסת |^הנדסה |engineering/],
+  ["מדעים מדויקים", /^(פיזיקה|כימיה|מתמטיקה|מדעי המחשב|סטטיסטיקה)|physics|chemistry|math|computer science/],
+  ["מדעי הטבע", /^(פיזיקה|כימיה|ביולוגיה|מדעי החיים|מדעי כדור הארץ|מתמטיקה)|physics|chemistry|biology/],
+];
+
+function broaderMatch(broad: string, specific: string): boolean {
+  return BROADER_FIELDS.some(([b, re]) => broad === b && re.test(specific));
+}
+
 /** True when two free-text values refer to the same thing (directly, by containment, or via synonyms). */
 export function termsMatch(a: string, b: string): boolean {
   const na = normalizeTerm(a);
   const nb = normalizeTerm(b);
   if (!na || !nb) return false;
   if (na === nb || na.includes(nb) || nb.includes(na)) return true;
+  if (broaderMatch(na, nb) || broaderMatch(nb, na)) return true;
   const ea = expandTerm(a);
   const eb = new Set(expandTerm(b));
   return ea.some((t) => eb.has(t));

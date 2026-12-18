@@ -14,7 +14,7 @@ export interface VolunteerClassification {
 }
 
 const NEGATIVE_PATTERNS: RegExp[] = [
-  /ללא\s+(חובת\s+)?(התנדבות|מחויבות\s+להתנדבות|פעילות\s+התנדבותית|מעורבות\s+חברתית)/,
+  /(ללא|בלי|בלא)\s+(חובת\s+|שעות\s+)?(התנדבות|מחויבות\s+להתנדבות|פעילות\s+התנדבותית|מעורבות\s+חברתית)/,
   /(אין|לא\s+נדרשת?|לא\s+קיימת)\s+(חובת\s+|צורך\s+ב)?(התנדבות|מעורבות\s+חברתית|פעילות\s+קהילתית)/,
   /אינה\s+מותנית\s+ב(התנדבות|פעילות\s+חברתית|מעורבות\s+חברתית)/,
   /\bno\s+(volunteer(ing)?|community\s+service)\s+(is\s+)?(required|needed|obligation)/i,
@@ -75,7 +75,7 @@ export function classifyVolunteering(text: string): VolunteerClassification {
     if (m) {
       // A positive hit that is inside a negative phrase ("ללא חובת התנדבות") is not a real obligation.
       const around = text.slice(Math.max(0, m.index - 25), m.index + m[0].length);
-      if (/(ללא|אין|לא\s+נדרש|no\s|without|not\s+require)/i.test(around)) continue;
+      if (/(ללא|בלי|בלא|אין|לא\s+נדרש|no\s|without|not\s+require)/i.test(around)) continue;
       positive = true;
       types.add(type);
       evidence.push(snippet(text, m.index, m[0].length));
