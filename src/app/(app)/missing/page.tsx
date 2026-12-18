@@ -13,6 +13,7 @@ const KIND = {
   profile_field: { label: "פרט בפרופיל", tone: "blue" as const },
   answer: { label: "תשובה בבקשה", tone: "purple" as const },
   draft_approval: { label: "טיוטה לאישור", tone: "teal" as const },
+  eligibility_check: { label: "בדיקת תנאי זכאות", tone: "amber" as const },
 };
 
 export default async function MissingPage() {

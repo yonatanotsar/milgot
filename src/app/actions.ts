@@ -17,6 +17,7 @@ import { createUploadToken, revokeUploadTokens } from "@/lib/upload-tokens";
 import {
   AppError,
   approveDraft,
+  confirmEligibility,
   getOrCreateApplication,
   markSubmittedManually,
   prepareApplication,
@@ -26,6 +27,7 @@ import {
   setOutcome,
   submitApplication,
   updateAnswer,
+  withdrawApplication,
 } from "@/lib/applications/service";
 import { analyzeScholarshipForm } from "@/lib/scholarships/service";
 import { addScholarshipFromUrl, addScholarshipsFromUrls, runDiscovery } from "@/lib/discovery/engine";
@@ -356,6 +358,15 @@ async function appAction(fd: FormData, fn: (userId: string, appId: string) => Pr
 
 export async function prepareAction(fd: FormData) {
   await appAction(fd, (u, a) => prepareApplication(u, a), "הבקשה עודכנה מהפרופיל ומהמסמכים");
+}
+
+export async function confirmEligibilityAction(fd: FormData) {
+  if (fd.get("confirm") !== "on") go(`/applications/${str(fd, "appId")}`, { err: "כדי לאשר יש לסמן שבדקת את התנאים בעמוד המלגה" });
+  await appAction(fd, (u, a) => confirmEligibility(u, a), "אישרת שאת/ה עומד/ת בתנאי המלגה");
+}
+
+export async function withdrawApplicationAction(fd: FormData) {
+  await appAction(fd, (u, a) => withdrawApplication(u, a), "הבקשה סומנה כלא רלוונטית");
 }
 
 export async function updateAnswerAction(fd: FormData) {

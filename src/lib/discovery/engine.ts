@@ -15,7 +15,7 @@ import {
   type Scholarship,
 } from "../db/schema";
 import { fetchFeed, fetchPage, scholarshipLinks, type PageLink } from "./fetch";
-import { heuristicExtract } from "./heuristic";
+import { criteriaFromHtml, heuristicExtract, officialLink } from "./heuristic";
 import { classifyVolunteering, quoteAppearsIn } from "../scholarships/classify";
 import { aiAvailable, aiErrorMessage, extractScholarshipsFromText, searchScholarshipsWeb, type ExtractedScholarship } from "../ai/claude";
 import { sha256 } from "../crypto";
@@ -168,8 +168,11 @@ function organizationFromText(title: string, text: string): string | null {
   return m ? m[1].trim() : null;
 }
 
-export function fromHeuristic(url: string, title: string, fullText: string, sourceId: string | null): NewScholarship {
+export function fromHeuristic(url: string, title: string, fullText: string, sourceId: string | null, html?: string): NewScholarship {
   const text = mainContent(fullText);
+  // Structured conditions and the link to the scholarship's own page, when the page has them.
+  const listed = html ? criteriaFromHtml(html) : [];
+  const official = html ? officialLink(html, url) : null;
   const h = heuristicExtract(title, text);
   const vol = classifyVolunteering(text);
   return {
@@ -183,7 +186,7 @@ export function fromHeuristic(url: string, title: string, fullText: string, sour
     descriptionOriginal: h.language === "en" ? text.slice(0, 2000) : null,
     originalLanguage: h.language,
     sourceUrl: url,
-    applicationUrl: url,
+    applicationUrl: official ?? url,
     amountMax: h.amount,
     currency: h.currency,
     amountText: h.amountText,
@@ -195,7 +198,7 @@ export function fromHeuristic(url: string, title: string, fullText: string, sour
     volunteerFlexible: vol.flexible,
     volunteerRemote: vol.remote,
     classificationReason: vol.reasonHe,
-    criteria: [{ kind: "text", text: "תנאי הזכאות לא חולצו אוטומטית — יש לקרוא אותם בעמוד המקור", required: true }],
+    criteria: listed.length ? listed : [{ kind: "text", text: "תנאי הזכאות לא חולצו אוטומטית — יש לקרוא אותם בעמוד המקור", required: true }],
     requiredDocuments: h.requiredDocuments,
     formFields: BASIC_FIELDS,
     difficulty: "medium",
@@ -282,10 +285,10 @@ export async function processUrl(
       log.add(`חולצו ${records.length} מלגות מ-${url} באמצעות AI`);
     } catch (err) {
       log.add(`שגיאת AI (${aiErrorMessage(err)}) — משתמש בחילוץ מבוסס כללים`);
-      records = [fromHeuristic(page.url, page.title, page.text, sourceId)];
+      records = [fromHeuristic(page.url, page.title, page.text, sourceId, page.html)];
     }
   } else {
-    records = looksLikeScholarshipPage(page.title, page.text) ? [fromHeuristic(page.url, page.title, page.text, sourceId)] : [];
+    records = looksLikeScholarshipPage(page.title, page.text) ? [fromHeuristic(page.url, page.title, page.text, sourceId, page.html)] : [];
     log.add(`חילוץ מבוסס כללים מ-${url}: ${records.length ? "נמצאה מלגה" : "לא נמצא תוכן של מלגה"}`);
   }
   for (const r of records) {

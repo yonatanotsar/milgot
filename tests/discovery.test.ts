@@ -78,3 +78,29 @@ describe("aggregator scholarship pages", () => {
     expect(classifyVolunteering("המלגה מותנית ב-120 שעות התנדבות בקהילה").category).toBe("required");
   });
 });
+
+describe("conditions and official link from structured pages", () => {
+  it("reads listed conditions and the link to the official page (real Grantly page)", async () => {
+    const fs = await import("node:fs");
+    const { criteriaFromHtml, officialLink } = await import("../src/lib/discovery/heuristic");
+    const html = fs.readFileSync(new URL("./fixtures/grantly-ajli.html", import.meta.url), "utf8");
+    const c = criteriaFromHtml(html);
+    expect(c.map((x) => x.kind)).toEqual(["degree", "citizenship", "text"]);
+    expect(officialLink(html, "https://grantly.co.il/scholarship/4c66f338241a2ff1")).toMatch(/^https:\/\/docs\.google\.com\/forms\//);
+  });
+  it("turns common conditions into checkable criteria", async () => {
+    const { conditionToCriterion } = await import("../src/lib/discovery/heuristic");
+    expect(conditionToCriterion("מוסד: אוניברסיטת תל אביב, הטכניון")).toMatchObject({ kind: "institution", values: ["אוניברסיטת תל אביב", "הטכניון"] });
+    expect(conditionToCriterion("גיל: עד 31")).toMatchObject({ kind: "max_age", value: 31 });
+    expect(conditionToCriterion("תחום: הנדסה, אמנות")).toMatchObject({ kind: "field_of_study", values: ["הנדסה", "אמנות"] });
+    expect(conditionToCriterion("גרים בשכירות")).toMatchObject({ kind: "text" });
+  });
+  it("an Israeli student is not eligible for a US-citizens scholarship", async () => {
+    const { conditionToCriterion } = await import("../src/lib/discovery/heuristic");
+    const { evaluateEligibility } = await import("../src/lib/scholarships/eligibility");
+    const r = evaluateEligibility([conditionToCriterion('אזרחי ארה"ב')], { citizenship: "ישראלית" });
+    expect(r.hasBlockingUnmet).toBe(true);
+    const dual = evaluateEligibility([conditionToCriterion('אזרחי ארה"ב')], { citizenship: "ישראלית ואמריקאית" });
+    expect(dual.hasBlockingUnmet).toBe(false);
+  });
+});

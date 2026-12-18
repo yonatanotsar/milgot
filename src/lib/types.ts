@@ -18,7 +18,8 @@ export type ApplicationStatus =
   | "under_review"
   | "accepted"
   | "rejected"
-  | "expired";
+  | "expired"
+  | "withdrawn";
 
 export type NotificationPriority = "critical" | "important" | "normal";
 
@@ -103,7 +104,7 @@ export interface Answer {
   updatedAt: string;
 }
 
-export type MissingKind = "profile_field" | "document" | "document_unverified" | "draft_approval" | "answer";
+export type MissingKind = "profile_field" | "document" | "document_unverified" | "draft_approval" | "answer" | "eligibility_check";
 
 export interface MissingItem {
   kind: MissingKind;

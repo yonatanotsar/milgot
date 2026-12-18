@@ -92,3 +92,18 @@ describe("first-year students without grades", () => {
     expect(r.missing.some((m) => m.key === "doc:transcript")).toBe(true);
   });
 });
+
+describe("conditions the app cannot check", () => {
+  it("must be confirmed by the user, and again if they change", async () => {
+    const { eligibilityCheckItem } = await import("../src/lib/applications/compute");
+    const res = [{ criterion: { kind: "text", text: "קשר חזק לקהילה" }, outcome: "verify", explanationHe: "" }];
+    const first = eligibilityCheckItem("a1", res, null);
+    expect(first.item?.kind).toBe("eligibility_check");
+    expect(eligibilityCheckItem("a1", res, first.hash).item).toBeNull();
+    const changed = [{ criterion: { kind: "text", text: "מגורים בנגב" }, outcome: "verify", explanationHe: "" }];
+    expect(eligibilityCheckItem("a1", changed, first.hash).item).not.toBeNull();
+  });
+  it("an unconfirmed check keeps the application from being ready", () => {
+    expect(nextStatus("awaiting_approval", { missing: [{ kind: "eligibility_check", key: "elig:a1", labelHe: "x" }], eligibilityScore: 80, blocking: false, deadline: null })).toBe("missing_info");
+  });
+});

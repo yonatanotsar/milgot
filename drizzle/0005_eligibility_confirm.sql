@@ -1,0 +1,1 @@
+ALTER TABLE "applications" ADD COLUMN "eligibility_confirmed_hash" text;

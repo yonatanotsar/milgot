@@ -194,6 +194,8 @@ export const applications = pgTable(
     answers: jsonb("answers").$type<Record<string, Answer>>().notNull().default({}),
     missing: jsonb("missing").$type<MissingItem[]>().notNull().default([]),
     completion: integer("completion").notNull().default(0),
+    /** Fingerprint of the eligibility conditions the user confirmed meeting (conditions the app cannot check itself). */
+    eligibilityConfirmedHash: text("eligibility_confirmed_hash"),
     autoSubmitAuthorized: boolean("auto_submit_authorized").notNull().default(false),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),

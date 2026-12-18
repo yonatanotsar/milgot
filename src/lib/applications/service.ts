@@ -5,7 +5,7 @@ import { db } from "../db";
 import { applicationEvents, applications, documents, scholarships, type Application, type Scholarship } from "../db/schema";
 import { getProfile, redactForAi, type Profile } from "../profile";
 import { evaluateEligibility } from "../scholarships/eligibility";
-import { canSubmit, computeApplication, effectiveFields, isPreSubmission, missingSummaryHe, nextStatus } from "./compute";
+import { canSubmit, computeApplication, effectiveFields, eligibilityCheckItem, isPreSubmission, missingSummaryHe, nextStatus } from "./compute";
 import type { Answer, ApplicationStatus, FormField } from "../types";
 import { APPLICATION_STATUS } from "../i18n/he";
 import { notify } from "../notifications";
@@ -112,6 +112,9 @@ export async function prepareApplication(userId: string, appId: string, opts: { 
   }
 
   const elig = evaluateEligibility(s.criteria, profile);
+  // Conditions the app could not check itself have to be confirmed by the user; until then the application is not ready.
+  const eligCheck = eligibilityCheckItem(app.id, elig.results, app.eligibilityConfirmedHash);
+  if (eligCheck.item) computed.missing.unshift(eligCheck.item);
   const status = nextStatus(app.status, { missing: computed.missing, eligibilityScore: elig.score, blocking: elig.hasBlockingUnmet, deadline: s.deadline });
   const [updated] = await db
     .update(applications)
@@ -353,4 +356,24 @@ export async function refreshOpenApplications(userId: string, opts: { allowAutoS
   for (const a of apps) {
     if (isPreSubmission(a.status)) await prepareApplication(userId, a.id, { generateDrafts: false, allowAutoSubmit: opts.allowAutoSubmit }).catch((e) => console.error(e));
   }
+}
+
+/** The user confirms meeting the conditions the app cannot check itself (shown to them on the application page). */
+export async function confirmEligibility(userId: string, appId: string) {
+  const { app, s } = await loadOwned(userId, appId);
+  const profile = await getProfile(userId);
+  const { hash, texts } = eligibilityCheckItem(app.id, evaluateEligibility(s.criteria, profile).results, null);
+  await db.update(applications).set({ eligibilityConfirmedHash: hash, updatedAt: new Date() }).where(eq(applications.id, app.id));
+  await addEvent(app.id, "user", "eligibility", `אישרת שאת/ה עומד/ת בתנאים: ${texts.join(" · ")}`);
+  await audit(userId, "application.eligibility_confirm", "application", app.id);
+  return prepareApplication(userId, app.id, { generateDrafts: false });
+}
+
+/** Marks an application as not relevant: it leaves the to-do lists, auto-submit is cancelled, nothing is sent. */
+export async function withdrawApplication(userId: string, appId: string) {
+  const { app } = await loadOwned(userId, appId);
+  if (!isPreSubmission(app.status)) throw new AppError("ניתן לסמן כלא רלוונטית רק בקשה שעוד לא הוגשה");
+  await db.update(applications).set({ status: "withdrawn", autoSubmitAuthorized: false, missing: [], updatedAt: new Date() }).where(eq(applications.id, app.id));
+  await addEvent(app.id, "user", "status", "הבקשה סומנה כלא רלוונטית (האישור להגשה אוטומטית בוטל)", app.status, "withdrawn");
+  await audit(userId, "application.withdraw", "application", app.id);
 }

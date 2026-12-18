@@ -1,6 +1,7 @@
 // Rule-based extraction used when no AI is configured. Extracts only what literally appears in the page.
 import { classifyVolunteering } from "../scholarships/classify";
 import { parseIsraeliDate } from "../format";
+import type { Criterion, DegreeLevel } from "../types";
 
 export interface HeuristicResult {
   name: string;
@@ -54,3 +55,81 @@ export function heuristicExtract(title: string, text: string): HeuristicResult {
 }
 
 export { classifyVolunteering };
+
+// ---------- Structured pages (aggregators such as Grantly list conditions as <li> items) ----------
+
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+function clean(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e: string) =>
+      e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENTITIES[e.toLowerCase()] ?? m),
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const DEGREE_WORDS: [RegExp, DegreeLevel][] = [
+  [/מכינה|קדם\s*אקדמ/, "pre_academic"],
+  [/הנדסאי|טכנאי/, "practical_engineer"],
+  [/תואר\s+ראשון|ב\.?\s?א\b|bachelor/i, "bachelor"],
+  [/תואר\s+שני|מוסמך|master/i, "master"],
+  [/דוקטורט|תואר\s+שלישי|phd/i, "phd"],
+];
+
+const COUNTRY_SYNONYMS: [RegExp, string[]][] = [
+  [/ארה"ב|ארצות\s+הברית|אמריק|\bUSA?\b|United\s+States/i, ['ארה"ב', "ארצות הברית", "אמריקאית", "USA", "United States"]],
+  [/קנד/i, ["קנדה", "קנדית", "Canada"]],
+  [/בריט|אנגל|UK\b/i, ["בריטניה", "בריטית", "UK"]],
+  [/צרפ/i, ["צרפת", "צרפתית", "France"]],
+  [/ישראל/i, ["ישראל", "ישראלית"]],
+];
+
+const list = (s: string) => s.split(/\s*(?:,|\bאו\b|\/)\s*/).map((x) => x.trim()).filter(Boolean);
+
+/** Turns one written condition into a criterion the app can check; anything else stays as text to confirm. */
+export function conditionToCriterion(text: string): Criterion {
+  const t = text.trim();
+  let m: RegExpExecArray | null;
+  if ((m = /^(?:מוסד(?:\s+לימודים)?|מוסדות)\s*:\s*(.+)$/.exec(t))) return { kind: "institution", values: list(m[1]), required: true };
+  if ((m = /^(?:תחום|תחומי\s+לימוד|חוג)\s*:\s*(.+)$/.exec(t))) return { kind: "field_of_study", values: list(m[1]), required: true };
+  if ((m = /^רמת\s+לימודים\s*:\s*(.+)$/.exec(t))) {
+    const values = DEGREE_WORDS.filter(([re]) => re.test(m![1])).map(([, d]) => d);
+    if (values.length) return { kind: "degree", values, required: true };
+  }
+  if ((m = /^גיל\s*:\s*עד\s+(\d{2})/.exec(t))) return { kind: "max_age", value: +m[1], required: true };
+  if ((m = /^גיל\s*:\s*(\d{2})\s*(?:ומעלה|\+)/.exec(t))) return { kind: "min_age", value: +m[1], required: true };
+  if ((m = /^(?:אזרחי|אזרחות|בעלי\s+אזרחות)\s+(.{2,40})$/.exec(t))) {
+    const country = COUNTRY_SYNONYMS.find(([re]) => re.test(m![1]));
+    return { kind: "citizenship", values: country ? country[1] : [m[1]], required: true, labelHe: t };
+  }
+  return { kind: "text", text: t, required: true };
+}
+
+/** Conditions listed under an eligibility heading ("תנאי סף", "תנאי זכאות", "Eligibility"). */
+export function criteriaFromHtml(html: string): Criterion[] {
+  const out: Criterion[] = [];
+  const re = /<h[2-4][^>]*>\s*(?:תנאי\s+סף|תנאי\s+(?:ה)?זכאות|מי\s+זכאי|eligibility(?:\s+criteria)?|requirements)\s*<\/h[2-4]>\s*(?:<[^>]+>\s*)*?<ul[^>]*>([\s\S]*?)<\/ul>/gi;
+  for (const m of html.matchAll(re)) {
+    for (const li of m[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const t = clean(li[1]);
+      if (t && t.length < 300) out.push(conditionToCriterion(t));
+    }
+  }
+  return out;
+}
+
+/** The scholarship's own page, when the page links to it ("לעמוד הרשמי", "לאתר המלגה", "official website"). */
+export function officialLink(html: string, pageUrl: string): string | null {
+  const base = new URL(pageUrl);
+  for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const text = clean(m[2]);
+    if (!/(לעמוד|לאתר|העמוד|האתר)\s+(ה)?(רשמי|המלגה|הקרן)|להגשת\s+מועמדות|להרשמה|טופס\s+ההגשה|official\s+(page|website|site)|apply\s+(now|here)/i.test(text)) continue;
+    try {
+      const u = new URL(m[1].replace(/&amp;/g, "&"), base);
+      if (/^https?:$/.test(u.protocol) && u.hostname !== base.hostname) return u.href;
+    } catch {}
+  }
+  return null;
+}

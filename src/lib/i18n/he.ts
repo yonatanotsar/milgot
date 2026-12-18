@@ -23,6 +23,7 @@ export const APPLICATION_STATUS: Record<ApplicationStatus, string> = {
   accepted: "התקבלה",
   rejected: "נדחתה",
   expired: "פג תוקף",
+  withdrawn: "לא רלוונטית",
 };
 
 export const APPLICATION_STATUS_ORDER: ApplicationStatus[] = [
@@ -36,6 +37,7 @@ export const APPLICATION_STATUS_ORDER: ApplicationStatus[] = [
   "accepted",
   "rejected",
   "expired",
+  "withdrawn",
 ];
 
 export const VOLUNTEER_CATEGORY: Record<VolunteerCategory, string> = {

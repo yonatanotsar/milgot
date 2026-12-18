@@ -12,7 +12,7 @@ export function StatusBadge({ status }: { status: string | null | undefined }) {
   const tone =
     status === "accepted" || status === "submitted"
       ? "green"
-      : status === "rejected" || status === "expired"
+      : status === "rejected" || status === "expired" || status === "withdrawn"
         ? "red"
         : status === "missing_info"
           ? "amber"

@@ -67,6 +67,36 @@ function pickForField(docs: DocLite[], type: string, profile: Profile): { doc?: 
   return best ? { doc: best, substitute: best.type } : {};
 }
 
+/**
+ * Conditions the app cannot check by itself (free text, or missing data) must be confirmed by the user before
+ * an application counts as ready: a fingerprint of those conditions is stored when the user confirms them.
+ */
+export function eligibilityCheckItem(
+  appId: string,
+  results: { criterion: { kind: string; text?: string; labelHe?: string }; outcome: string; explanationHe: string }[],
+  confirmedHash: string | null,
+): { item: MissingItem | null; hash: string; texts: string[] } {
+  const toCheck = results.filter((r) => r.outcome === "verify");
+  const texts = toCheck.map((r) => r.criterion.text ?? r.criterion.labelHe ?? r.explanationHe);
+  const hash = fingerprint(texts.join("\n"));
+  if (!texts.length || confirmedHash === hash) return { item: null, hash, texts };
+  return {
+    item: { kind: "eligibility_check", key: `elig:${appId}`, labelHe: `אישור שאת/ה עומד/ת בתנאי המלגה (${texts.length} תנאים לבדיקה)` },
+    hash,
+    texts,
+  };
+}
+
+/** Small stable fingerprint (FNV-1a) — pure, so it can run anywhere. */
+function fingerprint(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16);
+}
+
 export interface ComputeResult {
   answers: Record<string, Answer>;
   missing: MissingItem[];

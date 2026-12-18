@@ -9,6 +9,8 @@ import { StatusBadge, VolunteerBadge, SampleBadge } from "@/components/badges";
 import { SubmitButton } from "@/components/submit-button";
 import {
   approveDraftAction,
+  confirmEligibilityAction,
+  withdrawApplicationAction,
   markManualAction,
   prepareAction,
   regenerateDraftAction,
@@ -18,7 +20,8 @@ import {
   updateAnswerAction,
   verifyDocumentAction,
 } from "@/app/actions";
-import { canSubmit, effectiveFields, isPreSubmission, missingSummaryHe } from "@/lib/applications/compute";
+import { canSubmit, effectiveFields, eligibilityCheckItem, isPreSubmission, missingSummaryHe } from "@/lib/applications/compute";
+import { evaluateEligibility } from "@/lib/scholarships/eligibility";
 import { ACTOR, AUTOMATION, DOCUMENT_STATUS, DOCUMENT_TYPES } from "@/lib/i18n/he";
 import { deadlineLabel, formatAmountRange, formatDate, formatDateTime } from "@/lib/format";
 import { lastJob } from "@/lib/automation/queue";
@@ -54,6 +57,10 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const autoCheck = canSubmit(a, s, "auto");
   const docById = new Map(docs.map((d) => [d.id, d]));
   const back = `/applications/${a.id}`;
+  const profileForElig = await getProfile(user.id);
+  const elig = evaluateEligibility(s.criteria, profileForElig);
+  const unmet = elig.results.filter((r) => r.outcome === "unmet" && r.criterion.required !== false);
+  const eligCheck = eligibilityCheckItem(a.id, elig.results, a.eligibilityConfirmedHash);
 
   return (
     <>
@@ -92,6 +99,45 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <span>{a.completion}%</span>
         </div>
         <Progress value={a.completion} tone={a.completion === 100 ? "green" : "blue"} />
+        {open && unmet.length > 0 && (
+          <div className="mt-4">
+            <Alert tone="red" title="נראה שאינך עומד/ת בתנאי המלגה">
+              <ul className="list-disc pr-5">
+                {unmet.map((r, i) => (
+                  <li key={i}>{r.explanationHe}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-sm">אם הפרטים בפרופיל שגויים — יש לתקן אותם. אחרת, אפשר לסמן את הבקשה כלא רלוונטית.</p>
+            </Alert>
+          </div>
+        )}
+        {open && eligCheck.item && (
+          <div className="mt-4">
+            <Alert tone="amber" title="יש לבדוק את תנאי המלגה">
+              <p>את התנאים האלה האפליקציה לא יכולה לבדוק בעצמה. קראו אותם בעמוד המלגה ואשרו רק אם אתם עומדים בהם:</p>
+              <ul className="mt-2 list-disc pr-5">
+                {eligCheck.texts.map((t, i) => (
+                  <li key={i} dir="auto" className="user-content">
+                    {t}
+                  </li>
+                ))}
+              </ul>
+              {s.sourceUrl && (
+                <a href={s.applicationUrl ?? s.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-brand-700 underline">
+                  לעמוד המלגה
+                </a>
+              )}
+              <form action={confirmEligibilityAction} className="mt-3 space-y-2">
+                <input type="hidden" name="appId" value={a.id} />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="confirm" className="mt-1" />
+                  <span>בדקתי בעמוד המלגה, ואני עומד/ת בכל התנאים האלה</span>
+                </label>
+                <SubmitButton variant="outline">אישור התנאים</SubmitButton>
+              </form>
+            </Alert>
+          </div>
+        )}
         {open && a.missing.length > 0 && (
           <div className="mt-4">
             <Alert tone="amber" title="נדרשת השלמה">
@@ -368,7 +414,20 @@ export default async function ApplicationPage({ params, searchParams }: { params
             </Card>
           )}
 
-          {!open && a.status !== "expired" && (
+          {open && (
+            <Card>
+              <CardTitle>המלגה לא מתאימה לי</CardTitle>
+              <form action={withdrawApplicationAction} className="space-y-2">
+                <input type="hidden" name="appId" value={a.id} />
+                <p className="text-sm text-slate-600">הבקשה תוסר מרשימות המשימות, וכל אישור להגשה אוטומטית יבוטל. שום דבר לא יישלח.</p>
+                <SubmitButton variant="outline" confirm="לסמן את הבקשה כלא רלוונטית?">
+                  סימון כלא רלוונטית
+                </SubmitButton>
+              </form>
+            </Card>
+          )}
+
+          {!open && a.status !== "expired" && a.status !== "withdrawn" && (
             <Card>
               <CardTitle>עדכון תוצאה</CardTitle>
               <form action={setOutcomeAction} className="space-y-2">
