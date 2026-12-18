@@ -348,9 +348,9 @@ export async function setOutcome(userId: string, appId: string, to: "under_revie
 }
 
 /** Re-runs preparation for all open applications of a user (after profile/document changes). */
-export async function refreshOpenApplications(userId: string) {
+export async function refreshOpenApplications(userId: string, opts: { allowAutoSubmit?: boolean } = {}) {
   const apps = await db.select().from(applications).where(eq(applications.userId, userId));
   for (const a of apps) {
-    if (isPreSubmission(a.status)) await prepareApplication(userId, a.id, { generateDrafts: false }).catch((e) => console.error(e));
+    if (isPreSubmission(a.status)) await prepareApplication(userId, a.id, { generateDrafts: false, allowAutoSubmit: opts.allowAutoSubmit }).catch((e) => console.error(e));
   }
 }

@@ -19,6 +19,7 @@ const ACTIONS: Record<string, string> = {
   "document.upload": "העלאת מסמך",
   "document.upload_by_code": "העלאת מסמך באמצעות קוד העלאה",
   "upload_code.create": "יצירת קוד העלאה",
+  "applications.refresh": "עדכון הבקשות הפתוחות",
   "upload_code.revoke": "ביטול קודי העלאה",
   "document.verify": "אימות מסמך",
   "document.reject": "סימון מסמך כלא תקין",
