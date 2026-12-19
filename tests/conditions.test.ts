@@ -78,3 +78,23 @@ describe("written conditions checked against the profile", () => {
     expect(conditionToCriterion("ממוצע מינימלי: 85")).toMatchObject({ kind: "min_gpa", value: 85 });
   });
 });
+
+describe("relatives and pre-army conditions", () => {
+  it("are read from the questionnaire and service type", () => {
+    expect(v("בני משפחה של חטופים ששבו", answered)).toBe(false);
+    expect(v('אח או אחות של חלל צה"ל או של נפגע פעולת איבה שנספה', answered)).toBe(false);
+    expect(v('מועמדים לפני גיוס לצה"ל (רישום בכיתה י"ב)', me)).toBe(false);
+    expect(v('ילדי נכי צה"ל עם 20% נכות ומעלה', answered)).toBeNull();
+  });
+});
+
+describe("opening applications by itself", () => {
+  it("only when every required condition is met", async () => {
+    const { worthOpening } = await import("@/lib/applications/auto-open");
+    const met = { criterion: { kind: "degree", values: ["bachelor"], required: true }, outcome: "met" } as never;
+    const verify = { criterion: { kind: "text", text: "בני משפחה של חטופים ששבו", required: true }, outcome: "verify" } as never;
+    expect(worthOpening([met])).toBe(true);
+    expect(worthOpening([met, verify])).toBe(false);
+    expect(worthOpening([])).toBe(false);
+  });
+});

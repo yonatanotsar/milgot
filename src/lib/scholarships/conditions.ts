@@ -41,6 +41,8 @@ interface Detector {
   test: (p: Profile, clause: string, m: RegExpExecArray) => Verdict;
   /** When true, a "yes" also counts if the clause carries extra qualifiers (the test already handles them). */
   exact?: boolean;
+  /** Reads the whole condition, before it is split into alternatives (its own wording contains "או"). */
+  whole?: boolean;
 }
 
 // Order matters: the first detector that matches a clause decides it.
@@ -61,8 +63,12 @@ const DETECTORS: Detector[] = [
     exact: true,
   },
   { re: /^ממוצע\s+מינימלי\s*:\s*(\d{2,3})$/, test: (p, _c, m) => (p.gpa ? Number(p.gpa) >= Number(m[1]) : null), exact: true },
-  // Children / relatives of a group are not the group itself.
-  { re: /(ילדי|בני\s+משפחה\s+של|אח\s+או\s+אחות\s+של|הורה\s+עובד)/, test: () => null },
+  // Relatives: the questionnaire asks about bereaved families and families of hostages; other relatives are unknown.
+  { re: /(אח\s+או\s+אחות\s+של|בני\s+משפחה\s+של|בני\s+משפחות)\s.{0,15}(חלל|שכול|נספ)/, test: (p) => (yn(p.bereavedFamily) === false ? false : null), whole: true },
+  { re: /(בני\s+משפחה\s+של|קרובי|משפחות)\s.{0,10}חטופ/, test: (p) => (yn(p.october7Affected) === false ? false : null), whole: true },
+  { re: /(ילדי|בני\s+משפחה\s+של|אח\s+או\s+אחות\s+של|הורה\s+עובד)/, test: () => null, whole: true },
+  // Before enlisting (the academic reserve, pre-army tracks).
+  { re: /לפני\s+(ה)?גיוס|טרם\s+(ה)?גיוס|לפני\s+השירות/, test: (p) => (p.serviceType ? p.serviceType === "not_yet" : null) },
   { re: /נכי\s+צה|נכה\s+צה|נפגע(י)?\s+פעולות\s+איבה|נכי\s+פעולות/, test: (p) => yn(p.idfDisabled) },
   { re: /שכול|חללי|יתומ|אלמנות/, test: (p) => yn(p.bereavedFamily) },
   { re: /חטופ|נובה|7\s*באוקטובר|עוטף|קיבוצי\s+הדרום/, test: (p) => (yn(p.october7Affected) === false ? false : null) },
@@ -221,6 +227,10 @@ export function textConditionVerdict(text: string, p: Profile): Verdict {
   const t = text.trim();
   const audience = /^מיועדת\s+ל\s*:?\s*(.+)$/.exec(t);
   const body = audience ? audience[1] : t;
+  for (const d of DETECTORS) {
+    const m = d.whole ? d.re.exec(body) : null;
+    if (m) return d.test(p, body, m);
+  }
   const whole = clauseVerdict(body, p);
   const isList = !!audience || /\sאו\s/.test(body.replace(/\([^)]*\)/g, ""));
   if (!isList) return whole;

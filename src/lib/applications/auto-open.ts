@@ -14,6 +14,15 @@ import type { Criterion } from "../types";
 
 const PLACEHOLDER = /לא\s+חולצו\s+אוטומטית/;
 
+/**
+ * Opened by itself only when every required condition was checked and is met. One condition the app
+ * cannot check is often the one that matters ("בני משפחה של חטופים"), so such scholarships are left
+ * for the user to look at instead of producing an application that waits on them.
+ */
+export function worthOpening(results: { criterion: Criterion; outcome: string }[]): boolean {
+  return results.length > 0 && results.every((r) => r.outcome === "met" || (r.criterion.required === false && r.outcome !== "unmet"));
+}
+
 export interface Match {
   scholarshipId: string;
   name: string;
@@ -45,14 +54,14 @@ export async function findMatches(userId: string): Promise<Match[]> {
     if (!criteria.length || criteria.some((c) => c.kind === "text" && PLACEHOLDER.test(c.text))) continue;
     if (s.volunteerCategory === "required" && !volunteeringAcceptable(s, profile)) continue;
     const e = evaluateEligibility(criteria, profile);
-    if (e.hasBlockingUnmet || !e.results.some((r) => r.outcome === "met")) continue;
+    if (!worthOpening(e.results)) continue;
     out.push({ scholarshipId: s.id, name: s.name, score: e.score });
   }
   return out.sort((a, b) => b.score - a.score);
 }
 
 /** Opens and prepares applications for the best new matches. Returns the scholarships opened. */
-export async function autoOpenMatches(userId: string, opts: { limit?: number } = {}): Promise<Match[]> {
+export async function autoOpenMatches(userId: string, opts: { limit?: number; allowAutoSubmit?: boolean } = {}): Promise<Match[]> {
   const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { autoOpenApplications: true } });
   if (!u?.autoOpenApplications) return [];
   const matches = (await findMatches(userId)).slice(0, opts.limit ?? 10);
@@ -62,7 +71,7 @@ export async function autoOpenMatches(userId: string, opts: { limit?: number } =
       const { app, created } = await getOrCreateApplication(userId, m.scholarshipId);
       if (!created) continue;
       await addEvent(app.id, "system", "auto_open", `הבקשה נפתחה אוטומטית: המלגה מתאימה לפרופיל שלך (התאמה ${m.score}%)`);
-      await prepareApplication(userId, app.id);
+      await prepareApplication(userId, app.id, { allowAutoSubmit: opts.allowAutoSubmit });
       opened.push(m);
       await analyzeIfUnknown(m.scholarshipId, userId);
     } catch (e) {
