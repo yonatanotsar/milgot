@@ -30,7 +30,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       </Card>
       <form action={saveProfileAction} className="space-y-6">
         {sections.map((sec) => (
-          <Card key={sec}>
+          <Card key={sec} id={sec} className="scroll-mt-20">
             <CardTitle>{SECTIONS[sec]}</CardTitle>
             <div className="grid gap-4 sm:grid-cols-2">
               {PROFILE_FIELDS.filter((f) => f.section === sec).map((f) => {
