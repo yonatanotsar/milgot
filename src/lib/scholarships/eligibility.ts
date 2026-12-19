@@ -5,6 +5,7 @@ import type { Criterion, CriterionResult, EligibilityResult, PopulationGroup, Se
 import { CRITERION_KIND, DEGREES, POPULATION_GROUPS, SERVICE_TYPES } from "../i18n/he";
 import { ageFrom, type Profile } from "../profile";
 import { termsMatch } from "./synonyms";
+import { textConditionVerdict } from "./conditions";
 import { daysUntil, formatMoney } from "../format";
 
 function list(values: string[]) {
@@ -167,8 +168,13 @@ export function evaluateCriterion(c: Criterion, p: Profile, now = new Date()): C
         ? r(c, "met", "את/ה משתייך/ת לאוכלוסייה שהמלגה מיועדת לה")
         : r(c, "unmet", `המלגה מיועדת ל: ${list(c.values.map((v) => POPULATION_GROUPS[v]))}`);
     }
-    case "text":
+    case "text": {
+      if (/לא\s+חולצו\s+אוטומטית/.test(c.text)) return r(c, "verify", `לא ניתן לבדוק אוטומטית: ${c.text}`);
+      const v = textConditionVerdict(c.text, p);
+      if (v === true) return r(c, "met", `לפי הפרופיל שלך את/ה עומד/ת בתנאי: ${c.text}`);
+      if (v === false) return r(c, "unmet", `לפי הפרופיל שלך התנאי לא מתקיים: ${c.text}`);
       return r(c, "verify", `לא ניתן לבדוק אוטומטית: ${c.text}`);
+    }
   }
 }
 

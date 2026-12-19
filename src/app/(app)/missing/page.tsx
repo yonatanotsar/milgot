@@ -3,8 +3,10 @@ import { and, eq, inArray } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { applications, scholarships } from "@/lib/db/schema";
-import { PRE_SUBMISSION, aggregateMissing } from "@/lib/applications/compute";
-import { Badge, Card, Empty, LinkButton, PageHeader } from "@/components/ui";
+import { PRE_SUBMISSION, aggregateMissing, effectiveFields } from "@/lib/applications/compute";
+import { Badge, Card, CardTitle, Empty, Flash, LinkButton, PageHeader, Textarea } from "@/components/ui";
+import { SubmitButton } from "@/components/submit-button";
+import { approveDraftAction } from "@/app/actions";
 import { getProfile, profileCompleteness } from "@/lib/profile";
 
 const KIND = {
@@ -16,8 +18,9 @@ const KIND = {
   eligibility_check: { label: "בדיקת תנאי זכאות", tone: "amber" as const },
 };
 
-export default async function MissingPage() {
+export default async function MissingPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
   const user = await requireUser();
+  const sp = await searchParams;
   const rows = await db
     .select({ a: applications, s: scholarships })
     .from(applications)
@@ -25,12 +28,44 @@ export default async function MissingPage() {
     .where(and(eq(applications.userId, user.id), inArray(applications.status, PRE_SUBMISSION)));
   const items = aggregateMissing(rows.map((r) => ({ id: r.a.id, scholarshipName: r.s.name, missing: r.a.missing })));
   const comp = profileCompleteness(await getProfile(user.id));
+  // Drafts written for open questions, to read, fix and approve here without opening each application.
+  const drafts = rows.flatMap((r) =>
+    effectiveFields(r.s as never)
+      .filter((f) => r.a.answers[f.key]?.source === "draft" && !r.a.answers[f.key]?.approved)
+      .map((f) => ({ appId: r.a.id, name: r.s.name, field: f, value: r.a.answers[f.key]!.value })),
+  );
   return (
     <>
       <PageHeader
         title="מידע חסר"
         description="כל מה שחסר בכל הבקשות — במקום אחד. מסמך שנדרש בכמה מלגות מתבקש פעם אחת בלבד, וההעלאה מעדכנת את כל הבקשות."
       />
+      <Flash ok={sp.ok} err={sp.err} />
+      {drafts.length > 0 && (
+        <Card id="drafts" className="mb-6">
+          <CardTitle>טיוטות שממתינות לאישורך ({drafts.length})</CardTitle>
+          <p className="mb-4 text-sm text-slate-600">
+            המערכת כתבה טיוטה לכל שאלה פתוחה מתוך הפרופיל שלך. השלימו את החלקים שמסומנים [להשלמה], תקנו מה שצריך ואשרו. טיוטה לא נשלחת לפני שאישרת אותה.
+          </p>
+          <div className="space-y-5">
+            {drafts.map((d) => (
+              <form key={`${d.appId}:${d.field.key}`} action={approveDraftAction} className="space-y-2 border-t border-slate-100 pt-4 first:border-0 first:pt-0">
+                <input type="hidden" name="appId" value={d.appId} />
+                <input type="hidden" name="fieldKey" value={d.field.key} />
+                <input type="hidden" name="back" value="/missing#drafts" />
+                <p className="text-sm">
+                  <Link href={`/applications/${d.appId}`} className="font-semibold underline">
+                    {d.name}
+                  </Link>
+                  <span className="text-slate-600"> · {d.field.question ?? d.field.labelHe}</span>
+                </p>
+                <Textarea name="value" defaultValue={d.value} rows={6} aria-label={d.field.labelHe} />
+                <SubmitButton variant="outline">אישור הטיוטה</SubmitButton>
+              </form>
+            ))}
+          </div>
+        </Card>
+      )}
       {items.length === 0 ? (
         <Empty title="אין מידע חסר בבקשות הפתוחות 🎉">
           {comp.percent < 100 && (

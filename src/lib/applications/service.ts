@@ -2,10 +2,10 @@
 import { and, eq } from "drizzle-orm";
 import { unlink } from "node:fs/promises";
 import { db } from "../db";
-import { applicationEvents, applications, documents, scholarships, type Application, type Scholarship } from "../db/schema";
+import { applicationEvents, applications, documents, scholarships, users, type Application, type Scholarship } from "../db/schema";
 import { getProfile, redactForAi, type Profile } from "../profile";
 import { evaluateEligibility } from "../scholarships/eligibility";
-import { canSubmit, computeApplication, effectiveFields, eligibilityCheckItem, isPreSubmission, missingSummaryHe, nextStatus } from "./compute";
+import { canSubmit, computeApplication, effectiveFields, eligibilityCheckItem, isPreSubmission, missingSummaryHe, nextStatus, volunteeringAcceptable } from "./compute";
 import type { Answer, ApplicationStatus, FormField } from "../types";
 import { APPLICATION_STATUS } from "../i18n/he";
 import { notify } from "../notifications";
@@ -34,6 +34,24 @@ async function loadOwned(userId: string, appId: string): Promise<{ app: Applicat
   const s = await db.query.scholarships.findFirst({ where: eq(scholarships.id, app.scholarshipId) });
   if (!s) throw new AppError("המלגה לא נמצאה");
   return { app, s };
+}
+
+/**
+ * The standing authorisation the user gave in Settings, as it applies to one scholarship: on, and the
+ * scholarship's volunteering fits what the user agreed to. Every other check stays in canSubmit.
+ */
+async function standingFor(userId: string, s: Scholarship, profile?: Profile): Promise<{ submit: boolean; declaration: boolean }> {
+  const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { autoSubmitAll: true, standingDeclaration: true } });
+  if (!u?.autoSubmitAll) return { submit: false, declaration: false };
+  const p = profile ?? (await getProfile(userId));
+  return { submit: volunteeringAcceptable(s, p), declaration: u.standingDeclaration };
+}
+
+/** The application as the submission gate sees it: authorised by itself or by the standing authorisation. */
+async function withStanding(userId: string, app: Application, s: Scholarship): Promise<{ app: Application; viaStanding: boolean }> {
+  if (app.autoSubmitAuthorized) return { app, viaStanding: false };
+  const st = await standingFor(userId, s);
+  return st.submit ? { app: { ...app, autoSubmitAuthorized: true }, viaStanding: true } : { app, viaStanding: false };
 }
 
 /** Returns the existing application for this scholarship, or creates one. Never creates duplicates. */
@@ -100,15 +118,17 @@ export async function prepareApplication(userId: string, appId: string, opts: { 
   const profile = await getProfile(userId);
   const docs = await db.select().from(documents).where(eq(documents.userId, userId));
   const answers: Record<string, Answer> = { ...app.answers };
+  const standing = await standingFor(userId, s, profile);
+  const copts = { standingDeclaration: standing.submit && standing.declaration };
 
-  let computed = computeApplication(app.id, s, profile, docs, answers);
+  let computed = computeApplication(app.id, s, profile, docs, answers, copts);
   if (opts.generateDrafts !== false && computed.essaysNeedingDraft.length) {
     for (const f of computed.essaysNeedingDraft) {
       const d = await generateDraft(f, profile, s);
       answers[f.key] = { value: d.text, source: "draft", verified: false, approved: false, updatedAt: new Date().toISOString() };
       await addEvent(app.id, d.by === "ai" ? "ai" : "system", "draft", `נוצרה טיוטה לשאלה "${f.labelHe}"${d.note ? ` (תבנית בסיסית: ${d.note})` : ""} — ממתינה לאישורך`);
     }
-    computed = computeApplication(app.id, s, profile, docs, answers);
+    computed = computeApplication(app.id, s, profile, docs, answers, copts);
   }
 
   const elig = evaluateEligibility(s.criteria, profile);
@@ -155,7 +175,7 @@ export async function prepareApplication(userId: string, appId: string, opts: { 
       link: `/applications/${app.id}`,
       dedupeKey: `ready:${app.id}`,
     });
-    if (opts.allowAutoSubmit !== false && updated.autoSubmitAuthorized && s.automationSupport === "auto") {
+    if (opts.allowAutoSubmit !== false && (updated.autoSubmitAuthorized || standing.submit) && s.automationSupport === "auto") {
       try {
         return await submitApplication(userId, app.id, "auto");
       } catch (err) {
@@ -215,7 +235,9 @@ async function transition(app: Application, to: ApplicationStatus, actor: "syste
 
 /** Submits an application through the official form. `approval` = explicit click or standing auto authorisation. */
 export async function submitApplication(userId: string, appId: string, approval: "user_click" | "auto") {
-  const { app, s } = await loadOwned(userId, appId);
+  const loaded = await loadOwned(userId, appId);
+  const s = loaded.s;
+  const app = approval === "auto" ? (await withStanding(userId, loaded.app, s)).app : loaded.app;
   const check = canSubmit(app, s, approval);
   if (!check.ok) {
     await addEvent(app.id, "system", "submit_blocked", `ההגשה נחסמה: ${check.reasons.join(" ")}`);
@@ -252,7 +274,9 @@ export function answersHash(answers: Record<string, Answer>) {
  * refuses if the application changed after it was approved.
  */
 export async function executeSubmission(userId: string, appId: string, approval: "user_click" | "auto", expectedHash?: string) {
-  const { app, s } = await loadOwned(userId, appId);
+  const loaded = await loadOwned(userId, appId);
+  const s = loaded.s;
+  const { app, viaStanding } = approval === "auto" ? await withStanding(userId, loaded.app, s) : { app: loaded.app, viaStanding: false };
   const check = canSubmit(app, s, approval);
   if (expectedHash && answersHash(app.answers) !== expectedHash) {
     check.ok = false;
@@ -300,7 +324,7 @@ export async function executeSubmission(userId: string, appId: string, approval:
       await notify({ userId, priority: "critical", type: "application_error", title: `שגיאה בהגשת הבקשה: ${s.name}`, body: result.messageHe, link: `/applications/${app.id}` });
       throw new AppError(result.messageHe);
     }
-    await transition(app, "submitted", "system", `הבקשה הוגשה אוטומטית${approval === "auto" ? " (על סמך אישורך המוקדם)" : " לאחר אישורך"}`, {
+    await transition(app, "submitted", "system", `הבקשה הוגשה אוטומטית${approval === "auto" ? (viaStanding ? " (על סמך האישור הכללי שנתת בהגדרות)" : " (על סמך אישורך המוקדם)") : " לאחר אישורך"}`, {
       submittedAt: new Date(),
       submissionMethod: approval === "auto" ? "auto" : "automated_after_approval",
       submissionReference: result.reference ?? null,
@@ -315,7 +339,7 @@ export async function executeSubmission(userId: string, appId: string, approval:
       link: `/applications/${app.id}`,
       dedupeKey: `submitted:${app.id}`,
     });
-    await audit(userId, "application.submit", "application", app.id, { method: approval });
+    await audit(userId, "application.submit", "application", app.id, { method: approval, ...(viaStanding ? { standing: true } : {}) });
     return (await db.query.applications.findFirst({ where: eq(applications.id, app.id) }))!;
   } finally {
     await Promise.all(temp.map((p) => unlink(p).catch(() => undefined)));

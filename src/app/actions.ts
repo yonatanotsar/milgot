@@ -30,6 +30,7 @@ import {
   withdrawApplication,
 } from "@/lib/applications/service";
 import { analyzeScholarshipForm } from "@/lib/scholarships/service";
+import { autoOpenMatches } from "@/lib/applications/auto-open";
 import { addScholarshipFromUrl, addScholarshipsFromUrls, runDiscovery } from "@/lib/discovery/engine";
 import { aiAvailable, aiErrorMessage, translateToHebrew } from "@/lib/ai/claude";
 import { buildAssistantContext, offlineAssistant } from "@/lib/assistant";
@@ -346,14 +347,17 @@ function isRedirect(e: unknown) {
 async function appAction(fd: FormData, fn: (userId: string, appId: string) => Promise<unknown>, ok: string) {
   const u = await requireUser();
   const appId = str(fd, "appId");
+  // A form on another page (such as the missing-information page) may ask to come back to it.
+  const back = str(fd, "back");
+  const to = /^\/[a-z][\w/-]*(#[\w-]+)?$/.test(back) ? back : `/applications/${appId}`;
   try {
     await fn(u.id, appId);
   } catch (e) {
     revalidatePath(`/applications/${appId}`);
-    go(`/applications/${appId}`, { err: errMessage(e) });
+    go(to, { err: errMessage(e) });
   }
   revalidatePath("/", "layout");
-  go(`/applications/${appId}`, { ok });
+  go(to, { ok });
 }
 
 export async function prepareAction(fd: FormData) {
@@ -497,6 +501,36 @@ export async function saveSettingsAction(fd: FormData) {
     .where(eq(users.id, u.id));
   await audit(u.id, "settings.update");
   go("/settings", { ok: "ההגדרות נשמרו" });
+}
+
+/** The standing authorisation to submit, without asking each time, every application that passes all checks. */
+export async function setStandingAuthorizationAction(fd: FormData) {
+  const u = await requireUser();
+  const grant = str(fd, "authorize") === "yes";
+  if (grant && fd.get("confirm") !== "on") go("/settings#automation", { err: "יש לסמן את תיבת האישור כדי לתת אישור כללי להגשה" });
+  const declaration = grant && fd.get("declaration") === "on";
+  await db
+    .update(users)
+    .set(grant ? { autoSubmitAll: true, autoSubmitAllAt: new Date(), standingDeclaration: declaration } : { autoSubmitAll: false, autoSubmitAllAt: null, standingDeclaration: false })
+    .where(eq(users.id, u.id));
+  await audit(u.id, grant ? "settings.autosubmit_all.grant" : "settings.autosubmit_all.revoke", "user", u.id, grant ? { declaration } : undefined);
+  // Applications that are already complete go out now (or enter the submission queue).
+  if (grant) await refreshOpenApplications(u.id).catch((e) => console.error(e));
+  revalidatePath("/", "layout");
+  go("/settings#automation", { ok: grant ? "האישור הכללי להגשה נשמר. בקשות שעוברות את כל הבדיקות יוגשו בלי לשאול אותך, ותקבל/י התראה על כל הגשה." : "האישור הכללי להגשה בוטל. מעכשיו כל הגשה תחכה לאישורך." });
+}
+
+export async function setAutoOpenAction(fd: FormData) {
+  const u = await requireUser();
+  const on = str(fd, "enable") === "yes";
+  await db.update(users).set({ autoOpenApplications: on }).where(eq(users.id, u.id));
+  await audit(u.id, on ? "settings.auto_open.enable" : "settings.auto_open.disable", "user", u.id);
+  let opened = 0;
+  if (on) opened = (await autoOpenMatches(u.id).catch((e) => (console.error(e), []))).length;
+  revalidatePath("/", "layout");
+  go("/settings#automation", {
+    ok: on ? (opened ? `${opened === 1 ? "נפתחה בקשה חדשה למלגה שמתאימה" : `נפתחו ${opened} בקשות חדשות למלגות שמתאימות`} לך. בקשות נוספות ייפתחו אחרי כל סריקה.` : "פתיחת בקשות אוטומטית הופעלה. כרגע אין מלגות חדשות שמתאימות לך; המערכת תבדוק שוב אחרי כל סריקה.") : "פתיחת בקשות אוטומטית כובתה.",
+  });
 }
 
 /** Creates an upload code for an assistant; returned to the page once, never stored in clear. */

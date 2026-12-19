@@ -91,7 +91,7 @@ export interface FormField {
   selector?: string;
 }
 
-export type AnswerSource = "profile" | "document" | "draft" | "user";
+export type AnswerSource = "profile" | "document" | "draft" | "user" | "standing";
 
 export interface Answer {
   value: string;

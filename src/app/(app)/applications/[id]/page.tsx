@@ -36,6 +36,7 @@ const SOURCE: Record<AnswerSource, { label: string; tone: "blue" | "teal" | "amb
   document: { label: "ממסמך", tone: "teal" },
   draft: { label: "טיוטה", tone: "amber" },
   user: { label: "הוזן ידנית", tone: "purple" },
+  standing: { label: "לפי האישור הכללי שלך", tone: "purple" },
 };
 
 export default async function ApplicationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {

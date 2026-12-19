@@ -455,7 +455,51 @@ async function main() {
     await act(page, manualForm.locator("button[type=submit]"));
     page.off("dialog", dismiss);
     check((await flash(page)).includes("ההגשה הידנית נרשמה"), "סימון הגשה ידנית עובד גם כשחלונות אישור חסומים");
-    console.log("\n13. תצוגת טלפון");
+    console.log("\n13. אוטומציה מלאה: פתיחת בקשות, טיוטות ואישור כללי להגשה");
+    // A real (non-sample) scholarship that matches the profile and has a simple form.
+    await dbc.query(
+      `insert into scholarships (name, organization, description, source_url, application_url, deadline, status, criteria, required_documents, form_fields, volunteer_category, classification_reason, success_text, is_sample)
+       values ('מלגת בדיקה לאוטומציה', 'קרן בדיקה', 'מלגה לתואר ראשון, ללא התנדבות.', $1, $1, (current_date + 30), 'open', $2::jsonb, $3::jsonb, '[]'::jsonb, 'none', 'ללא התנדבות', 'הבקשה התקבלה', false)`,
+      [`${BASE}/demo-forms/sample-excellence?v=auto`, JSON.stringify([{ kind: "degree", values: ["bachelor"], required: true }]), JSON.stringify(["transcript", "student_confirmation"])],
+    );
+    await page.goto(`${BASE}/settings#automation`);
+    await auditPage(page, "הגדרות אוטומציה");
+    await act(page, page.locator("form:has(input[name=enable][value=yes]) button[type=submit]"));
+    check((await flash(page)).includes("נפתחה בקשה"), `הפעלת פתיחת בקשות אוטומטית פותחת בקשה למלגה מתאימה (${(await flash(page)).slice(0, 80)})`);
+    const autoApp = await dbc.query("select a.id, a.status from applications a join scholarships s on s.id=a.scholarship_id where s.name='מלגת בדיקה לאוטומציה'");
+    check(autoApp.rows.length === 1, "נפתחה בקשה אחת בלבד למלגה המתאימה");
+    const sampleOpened = await dbc.query("select count(*)::int as n from applications a join scholarships s on s.id=a.scholarship_id join application_events e on e.application_id=a.id where s.is_sample and e.type='auto_open'");
+    check(sampleOpened.rows[0].n === 0, "מלגות לדוגמה אינן נפתחות אוטומטית");
+    await runner(page); // form analysis (queued in queue mode)
+    await page.goto(`${BASE}/settings#automation`);
+    const standingForm = page.locator("form:has(input[name=declaration])");
+    await standingForm.locator("input[name=declaration]").check();
+    await confirmAndAct(page, standingForm);
+    check((await flash(page)).includes("האישור הכללי להגשה נשמר"), "ניתן אישור כללי להגשה");
+    // The open question is the only thing left; it is approved from the missing-information page.
+    await page.goto(`${BASE}/missing`);
+    const draftForm = page.locator("#drafts form", { hasText: "מלגת בדיקה לאוטומציה" }).first();
+    check((await draftForm.count()) === 1, "טיוטה לשאלה הפתוחה מוצגת לאישור בעמוד המידע החסר");
+    await draftForm.locator("textarea").fill("אני סטודנטית למדעי המחשב באוניברסיטת בן-גוריון, ומטרתי להשתלב בפיתוח טכנולוגיות רפואיות.");
+    await act(page, draftForm.locator("button[type=submit]"));
+    check((await flash(page)).includes("הטיוטה אושרה") && page.url().includes("/missing"), "אישור הטיוטה מתבצע מעמוד המידע החסר וחוזר אליו");
+    await runner(page);
+    await page.goto(`${BASE}/applications/${autoApp.rows[0].id}`);
+    const autoBody = await page.innerText("main");
+    if (!autoBody.includes("על סמך האישור הכללי")) {
+      const st = await dbc.query("select status, missing, last_error from applications where id=$1", [autoApp.rows[0].id]);
+      const ev = await dbc.query("select type, message from application_events where application_id=$1 order by created_at", [autoApp.rows[0].id]);
+      console.log(JSON.stringify(st.rows[0]), ev.rows.map((e) => `${e.type}: ${e.message}`).join("\n"));
+    }
+    check(autoBody.includes("הבקשה הוגשה") && autoBody.includes("על סמך האישור הכללי שנתת בהגדרות"), "הבקשה הוגשה בלי אישור נפרד, על סמך האישור הכללי");
+    check(autoBody.includes("לפי האישור הכללי שלך"), "ההצהרה שהפרטים נכונים סומנה לפי האישור הכללי ומוצגת כך");
+    await auditPage(page, "בקשה שהוגשה לפי אישור כללי");
+    // Revoking stops it.
+    await page.goto(`${BASE}/settings#automation`);
+    await act(page, page.locator("form:has(input[name=authorize][value=no]) button[type=submit]"));
+    check((await flash(page)).includes("האישור הכללי להגשה בוטל"), "ניתן לבטל את האישור הכללי");
+
+    console.log("\n14. תצוגת טלפון");
     const mobile = await browser.newPage({ ...(await import("playwright")).devices["iPhone 13"], locale: "he-IL" });
     await mobile.context().addCookies(await page.context().cookies());
     await mobile.goto(`${BASE}/dashboard`);

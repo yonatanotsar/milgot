@@ -19,13 +19,14 @@ export interface ProfileFieldDef {
   placeholder?: string;
 }
 
-export type SectionKey = "personal" | "academic" | "service" | "socio" | "background" | "bank";
+export type SectionKey = "personal" | "academic" | "service" | "socio" | "conditions" | "background" | "bank";
 
 export const SECTIONS: Record<SectionKey, string> = {
   personal: "פרטים אישיים",
   academic: "לימודים",
   service: "שירות צבאי / לאומי",
   socio: "רקע סוציו־אקונומי ומשפחתי",
+  conditions: "שאלון תנאים נפוצים במלגות",
   background: "התנדבות, הישגים ומטרות",
   bank: "פרטי חשבון בנק (לקבלת המלגה)",
 };
@@ -69,6 +70,22 @@ export const PROFILE_FIELDS: ProfileFieldDef[] = [
   { key: "populationGroups", label: "השתייכות לאוכלוסיות ייעודיות", section: "socio", type: "multiselect", options: POPULATION_GROUPS },
   { key: "employmentStatus", label: "מצב תעסוקתי", section: "socio", type: "select", options: { not_working: "לא עובד/ת", part_time: "משרה חלקית", full_time: "משרה מלאה", self_employed: "עצמאי/ת" } },
   { key: "monthlyWorkHours", label: "שעות עבודה בחודש", section: "socio", type: "number" },
+  // Common conditions. Answering "לא" lets the app rule out scholarships by itself instead of asking each time.
+  // Origin, health and bereavement answers are sensitive: encrypted and never sent to AI services.
+  { key: "ethiopianOrigin", label: "אני או אחד מהוריי נולדנו באתיופיה", section: "conditions", type: "select", options: YES_NO, sensitive: true, help: "התשובות כאן משמשות רק לבדיקת תנאי זכאות. ענו בכנות: המערכת תשתמש בהן בשמך." },
+  { key: "harediBackground", label: "התחנכתי במערכת החינוך החרדית", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "minorityCommunity", label: "אני בן/בת החברה הערבית, הדרוזית, הבדואית או הצ'רקסית", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "newImmigrant", label: "אני עולה חדש/ה", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "loneSoldier", label: "שירתתי כחייל/ת בודד/ה", section: "conditions", type: "select", options: YES_NO },
+  { key: "activeReservist", label: "אני משרת/ת מילואים פעיל/ה", section: "conditions", type: "select", options: YES_NO },
+  { key: "disability", label: "אני מוכר/ת כאדם עם מוגבלות או לקות", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "idfDisabled", label: "אני נכה צה\"ל או נפגע/ת פעולות איבה", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "bereavedFamily", label: "אני בן/בת משפחה שכולה (צה\"ל או פעולות איבה)", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "singleParent", label: "אני הורה יחיד/ה", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "october7Affected", label: "נפגעתי ישירות מאירועי 7 באוקטובר (תושב/ת עוטף, שורד/ת, משפחת חטופים)", section: "conditions", type: "select", options: YES_NO, sensitive: true },
+  { key: "competitiveAthlete", label: "אני ספורטאי/ת פעיל/ה בענף תחרותי", section: "conditions", type: "select", options: YES_NO },
+  { key: "livesInRegionalCouncil", label: "אני גר/ה ביישוב של מועצה אזורית", section: "conditions", type: "select", options: YES_NO },
+  { key: "regionalCouncil", label: "שם המועצה האזורית", section: "conditions", type: "text" },
   // Background
   { key: "volunteerExperience", label: "ניסיון בהתנדבות", section: "background", type: "textarea" },
   { key: "communityInvolvement", label: "מעורבות קהילתית", section: "background", type: "textarea" },

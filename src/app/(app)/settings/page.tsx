@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { Alert, Card, CardTitle, Flash, Input, Label, LinkButton, PageHeader, Select } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { changePasswordAction, saveSettingsAction } from "@/app/actions";
+import { changePasswordAction, saveSettingsAction, setAutoOpenAction, setStandingAuthorizationAction } from "@/app/actions";
 import { formatDateTime } from "@/lib/format";
 import { env } from "@/lib/env";
 import { InstallAppCard } from "@/components/pwa";
@@ -35,6 +35,13 @@ const ACTIONS: Record<string, string> = {
   "discovery.run": "הפעלת סריקה",
   "discovery.source_add": "הוספת מקור סריקה",
   "settings.update": "עדכון הגדרות",
+  "settings.autosubmit_all.grant": "מתן אישור כללי להגשה אוטומטית",
+  "settings.autosubmit_all.revoke": "ביטול האישור הכללי להגשה אוטומטית",
+  "settings.auto_open.enable": "הפעלת פתיחת בקשות אוטומטית",
+  "settings.auto_open.disable": "כיבוי פתיחת בקשות אוטומטית",
+  "application.withdraw": "סימון בקשה כלא רלוונטית",
+  "application.eligibility_confirm": "אישור תנאי זכאות",
+  "application.mark_submitted": "סימון הגשה ידנית",
   "data.export": "ייצוא נתונים",
 };
 
@@ -49,6 +56,62 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <div className="mb-6">
         <InstallAppCard />
       </div>
+      <Card id="automation" className="mb-6">
+        <CardTitle>הגשה ופתיחת בקשות אוטומטית</CardTitle>
+        <div className="space-y-5 text-sm">
+          <section className="space-y-2">
+            <h3 className="font-semibold text-slate-800">פתיחת בקשות למלגות מתאימות</h3>
+            <p className="text-slate-600">
+              אחרי כל סריקה המערכת תפתח ותכין בקשה לכל מלגה חדשה שתנאיה נבדקו ואת/ה לא נפסל/ת באף אחד מהם, כולל טיוטות לשאלות פתוחות. בקשה שנפתחה עדיין לא מוגשת.
+            </p>
+            <form action={setAutoOpenAction}>
+              <input type="hidden" name="enable" value={user.autoOpenApplications ? "no" : "yes"} />
+              {user.autoOpenApplications && <Alert tone="blue">פתיחת בקשות אוטומטית פעילה.</Alert>}
+              <div className="mt-2">
+                <SubmitButton variant="outline">{user.autoOpenApplications ? "כיבוי פתיחת בקשות אוטומטית" : "הפעלת פתיחת בקשות אוטומטית"}</SubmitButton>
+              </div>
+            </form>
+          </section>
+          <section className="space-y-2 border-t border-slate-100 pt-4">
+            <h3 className="font-semibold text-slate-800">אישור כללי להגשה</h3>
+            <p className="text-slate-600">במקום לאשר כל בקשה בנפרד, אפשר לאשר מראש שהמערכת תגיש בשמך כל בקשה שעומדת בכל אלה:</p>
+            <ul className="list-inside list-disc space-y-1 text-slate-600">
+              <li>כל תנאי המלגה נבדקו מול הפרופיל שלך ואת/ה עומד/ת בהם, או שאישרת אותם בעצמך;</li>
+              <li>כל השדות מולאו מהפרופיל וכל המסמכים הנדרשים צורפו ואומתו;</li>
+              <li>כל תשובה לשאלה פתוחה אושרה על ידך;</li>
+              <li>אין בה התנדבות, או שהיקף ההתנדבות לא עולה על מה שהגדרת בפרופיל;</li>
+              <li>הטופס מאפשר הגשה אוטומטית: בלי התחברות לחשבון ובלי CAPTCHA;</li>
+              <li>המועד האחרון לא עבר.</li>
+            </ul>
+            <p className="text-slate-600">על כל הגשה תישלח אליך התראה עם צילום מסך של האישור מהאתר. אפשר לבטל את האישור בכל רגע.</p>
+            {user.autoSubmitAll ? (
+              <form action={setStandingAuthorizationAction} className="space-y-2">
+                <input type="hidden" name="authorize" value="no" />
+                <Alert tone="blue">
+                  נתת אישור כללי להגשה{user.autoSubmitAllAt ? ` ב-${formatDateTime(user.autoSubmitAllAt)}` : ""}.
+                  {user.standingDeclaration ? " כולל סימון הצהרה שהפרטים נכונים." : ""}
+                </Alert>
+                <SubmitButton variant="outline">ביטול האישור הכללי</SubmitButton>
+              </form>
+            ) : (
+              <form action={setStandingAuthorizationAction} className="space-y-2">
+                <input type="hidden" name="authorize" value="yes" />
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" name="confirm" required className="mt-1" />
+                  <span>אני מאשר/ת למערכת להגיש בשמי, בלי לשאול אותי כל פעם, כל בקשה שעומדת בכל התנאים שלמעלה. הפרטים בפרופיל שלי נכונים ומעודכנים.</span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" name="declaration" className="mt-1" />
+                  <span>
+                    וגם לסמן בשמי בטפסים האלה הצהרה שהפרטים שמסרתי נכונים. הצהרות שמחייבות אותי למשהו נוסף, כמו התחייבות, הסכמה לתקנון או לתנאים, יישארו לאישורי האישי.
+                  </span>
+                </label>
+                <SubmitButton variant="success">מתן אישור כללי להגשה</SubmitButton>
+              </form>
+            )}
+          </section>
+        </div>
+      </Card>
       <div className="mb-6">
         <UploadCodeCard />
       </div>

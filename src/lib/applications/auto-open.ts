@@ -1,0 +1,100 @@
+// Opens applications by itself for scholarships that match the user's profile (an opt-in setting).
+// Only scholarships whose conditions were actually read and checked are opened: at least one condition
+// is met, none rules the user out, and the volunteering fits what the user agreed to.
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { applications, scholarships, users } from "../db/schema";
+import { getProfile } from "../profile";
+import { evaluateEligibility } from "../scholarships/eligibility";
+import { daysUntil } from "../format";
+import { notify } from "../notifications";
+import { addEvent, getOrCreateApplication, prepareApplication } from "./service";
+import { volunteeringAcceptable } from "./compute";
+import type { Criterion } from "../types";
+
+const PLACEHOLDER = /לא\s+חולצו\s+אוטומטית/;
+
+export interface Match {
+  scholarshipId: string;
+  name: string;
+  score: number;
+}
+
+/** Scholarships the user has no application for yet and is not ruled out of, best match first (pure ranking of DB rows). */
+export async function findMatches(userId: string): Promise<Match[]> {
+  const profile = await getProfile(userId);
+  const taken = new Set((await db.select({ id: applications.scholarshipId }).from(applications).where(eq(applications.userId, userId))).map((r) => r.id));
+  const rows = await db
+    .select({
+      id: scholarships.id,
+      name: scholarships.name,
+      criteria: scholarships.criteria,
+      deadline: scholarships.deadline,
+      status: scholarships.status,
+      isSample: scholarships.isSample,
+      volunteerCategory: scholarships.volunteerCategory,
+      volunteerHours: scholarships.volunteerHours,
+    })
+    .from(scholarships);
+  const out: Match[] = [];
+  for (const s of rows) {
+    if (taken.has(s.id) || s.isSample || s.status === "closed") continue;
+    const d = daysUntil(s.deadline);
+    if (d !== null && d < 0) continue;
+    const criteria = (s.criteria ?? []) as Criterion[];
+    if (!criteria.length || criteria.some((c) => c.kind === "text" && PLACEHOLDER.test(c.text))) continue;
+    if (s.volunteerCategory === "required" && !volunteeringAcceptable(s, profile)) continue;
+    const e = evaluateEligibility(criteria, profile);
+    if (e.hasBlockingUnmet || !e.results.some((r) => r.outcome === "met")) continue;
+    out.push({ scholarshipId: s.id, name: s.name, score: e.score });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** Opens and prepares applications for the best new matches. Returns the scholarships opened. */
+export async function autoOpenMatches(userId: string, opts: { limit?: number } = {}): Promise<Match[]> {
+  const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { autoOpenApplications: true } });
+  if (!u?.autoOpenApplications) return [];
+  const matches = (await findMatches(userId)).slice(0, opts.limit ?? 10);
+  const opened: Match[] = [];
+  for (const m of matches) {
+    try {
+      const { app, created } = await getOrCreateApplication(userId, m.scholarshipId);
+      if (!created) continue;
+      await addEvent(app.id, "system", "auto_open", `הבקשה נפתחה אוטומטית: המלגה מתאימה לפרופיל שלך (התאמה ${m.score}%)`);
+      await prepareApplication(userId, app.id);
+      opened.push(m);
+      await analyzeIfUnknown(m.scholarshipId, userId);
+    } catch (e) {
+      console.error("[auto-open]", m.scholarshipId, e);
+    }
+  }
+  if (opened.length) {
+    await notify({
+      userId,
+      priority: "important",
+      type: "auto_open",
+      title: opened.length === 1 ? `נפתחה בקשה חדשה למלגה שמתאימה לך: ${opened[0].name}` : `נפתחו ${opened.length} בקשות חדשות למלגות שמתאימות לך`,
+      body: opened.map((m) => `• ${m.name}`).join("\n"),
+      link: "/applications",
+      dedupeKey: `autoopen:${opened.map((m) => m.scholarshipId).join(",")}`,
+    });
+  }
+  return opened;
+}
+
+/** Learns whether the scholarship's form can be filled automatically (queued to the runner on free hosting). */
+async function analyzeIfUnknown(scholarshipId: string, userId: string) {
+  const s = await db.query.scholarships.findFirst({ where: eq(scholarships.id, scholarshipId), columns: { automationSupport: true, applicationUrl: true } });
+  if (!s || s.automationSupport !== "unknown" || !s.applicationUrl) return;
+  const { analyzeScholarshipForm } = await import("../scholarships/service");
+  await analyzeScholarshipForm(scholarshipId, userId).catch((e) => console.error("[auto-open] analyze", e));
+}
+
+/** For the background runner: every user who turned the setting on. */
+export async function autoOpenForAllUsers() {
+  const rows = await db.select({ id: users.id }).from(users).where(eq(users.autoOpenApplications, true));
+  let n = 0;
+  for (const r of rows) n += (await autoOpenMatches(r.id)).length;
+  return n;
+}

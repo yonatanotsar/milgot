@@ -98,6 +98,12 @@ export function conditionToCriterion(text: string): Criterion {
     const values = DEGREE_WORDS.filter(([re]) => re.test(m![1])).map(([, d]) => d);
     if (values.length) return { kind: "degree", values, required: true };
   }
+  if ((m = /^עיר\s+מגורים\s*:\s*(.+)$/.exec(t))) return { kind: "residence_city", values: list(m[1]), required: true };
+  if ((m = /^שנת\s+לימודים\s*:\s*([\d,\s]+)$/.exec(t))) {
+    const values = m[1].split(/[,\s]+/).filter(Boolean).map(Number).filter((n) => n > 0 && n < 10);
+    if (values.length) return { kind: "academic_year", values, required: true };
+  }
+  if ((m = /^ממוצע\s+מינימלי\s*:\s*(\d{2,3})$/.exec(t))) return { kind: "min_gpa", value: +m[1], required: true };
   if ((m = /^גיל\s*:\s*עד\s+(\d{2})/.exec(t))) return { kind: "max_age", value: +m[1], required: true };
   if ((m = /^גיל\s*:\s*(\d{2})\s*(?:ומעלה|\+)/.exec(t))) return { kind: "min_age", value: +m[1], required: true };
   if ((m = /^(?:אזרחי|אזרחות|בעלי\s+אזרחות)\s+(.{2,40})$/.exec(t))) {

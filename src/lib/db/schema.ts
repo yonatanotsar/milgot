@@ -28,6 +28,13 @@ export const users = pgTable("users", {
   emailNotifications: boolean("email_notifications").notNull().default(true),
   /** Minimum priority that also goes out by email. */
   emailMinPriority: text("email_min_priority").notNull().default("important"),
+  /** Standing authorisation (given in Settings) to submit any application that passes every check, without asking each time. */
+  autoSubmitAll: boolean("auto_submit_all").notNull().default(false),
+  autoSubmitAllAt: timestamp("auto_submit_all_at", { withTimezone: true }),
+  /** Part of the standing authorisation: tick "the details are true" declarations on the user's behalf. */
+  standingDeclaration: boolean("standing_declaration").notNull().default(false),
+  /** Open applications by itself for newly found scholarships that match the profile. */
+  autoOpenApplications: boolean("auto_open_applications").notNull().default(false),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
   createdAt: createdAt(),

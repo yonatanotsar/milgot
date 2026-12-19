@@ -13,6 +13,23 @@ export interface DocLite {
   fileName: string;
 }
 
+/**
+ * A "the details I gave are true" declaration, which the user may let the app tick under the standing
+ * authorisation. Anything that commits the user to more (terms, obligations, consent) is not one.
+ */
+export function isTruthDeclaration(label: string): boolean {
+  if (/מתחייב|התחייבות|מסכים|מסכימה|תקנון|תנאי\s+(ה)?שימוש|הסכמה|agree|commit|terms|consent/i.test(label)) return false;
+  return /(מצהיר|מאשר|מאשרת).{0,40}(נכונ|אמת|מדויק|מלא)|הפרטים\s+(ש.{0,15})?נכונים|(true|accurate|correct)\s+and\s+(complete|correct|accurate)/i.test(label);
+}
+
+/** Whether a scholarship's volunteering fits what the user said they are willing to do (for submitting without asking). */
+export function volunteeringAcceptable(s: { volunteerCategory: string; volunteerHours: number | null }, p: Profile): boolean {
+  if (s.volunteerCategory === "none") return true;
+  if (s.volunteerCategory !== "required" || p.volunteerPreference === "no") return false;
+  const max = Number(p.maxVolunteerHours);
+  return s.volunteerHours !== null && Number.isFinite(max) && max > 0 && s.volunteerHours <= max;
+}
+
 export interface ScholarshipLite {
   id: string;
   name: string;
@@ -110,6 +127,7 @@ export function computeApplication(
   profile: Profile,
   docs: DocLite[],
   previous: Record<string, Answer>,
+  opts: { standingDeclaration?: boolean } = {},
 ): ComputeResult {
   const now = new Date().toISOString();
   const answers: Record<string, Answer> = {};
@@ -166,6 +184,10 @@ export function computeApplication(
       if (prev?.source === "user" && prev.value === "true") {
         answers[f.key] = prev;
         done = true;
+      } else if (opts.standingDeclaration && isTruthDeclaration(f.labelHe)) {
+        // Ticked under the standing authorisation the user gave in Settings, and shown as such.
+        answers[f.key] = { value: "true", source: "standing", verified: true, approved: true, updatedAt: now };
+        done = true;
       } else if (f.required) {
         missing.push({ kind: "answer", key: `answer:${applicationId}:${f.key}`, labelHe: `הצהרה: ${f.labelHe}`, fieldKey: f.key });
       }
@@ -220,6 +242,7 @@ export function canSubmit(
     if (a?.source === "draft" && !a.approved) reasons.push(`הטיוטה "${f.labelHe}" לא אושרה על ידך.`);
   }
   if (approval === "auto") {
+    if (app.status !== "awaiting_approval") reasons.push("הבקשה אינה מוכנה להגשה (יש תנאים או פרטים שלא הושלמו).");
     if (!app.autoSubmitAuthorized) reasons.push("לא ניתן אישור מפורש להגשה אוטומטית לבקשה זו.");
     if (s.automationSupport !== "auto") reasons.push("אתר המלגה אינו תומך בהגשה אוטומטית — נדרשת הגשה ידנית מודרכת.");
   }
