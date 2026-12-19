@@ -342,6 +342,7 @@ async function main() {
     await page.waitForURL(/\/applications\//);
     check(await page.locator("#manual").isVisible(), "מוצגות הנחיות להגשה ידנית מודרכת עם קישור ישיר");
     check((await page.innerText("main")).includes("תעודת זהות (כולל ספח)"), "זוהה מסמך חסר (ת״ז)");
+    const periUrl = page.url();
 
     console.log("\n7. אישור מראש להגשה אוטומטית — מלגת מעורבות חברתית");
     await page.goto(`${BASE}/scholarships?volunteer=required`);
@@ -443,7 +444,18 @@ async function main() {
     check(bulk.includes("נבדקו 2 קישורים") && bulk.includes("נוספו 1") && bulk.includes("לא תיארו מלגה"), `הדבקת תשובת Claude: הקישורים זוהו ונבדקו (${bulk.slice(0, 90)})`);
     await auditPage(page, "מלגות אחרי הוספה מקישורים");
 
-    console.log("\n12. תצוגת טלפון");
+    console.log("\n12. סימון הגשה ידנית");
+    await page.goto(periUrl);
+    // "I submitted it myself" must work even where the browser blocks confirm dialogs (installed phone apps).
+    const dismiss = (d: import("playwright").Dialog) => void d.dismiss();
+    page.on("dialog", dismiss);
+    const manualForm = page.locator("#manual form");
+    await manualForm.locator("button[type=submit]").click();
+    check((await manualForm.innerText()).includes("לחצו שוב לאישור"), "כפתור 'הגשתי ידנית' מבקש אישור בתוך הדף ולא בחלון דפדפן");
+    await act(page, manualForm.locator("button[type=submit]"));
+    page.off("dialog", dismiss);
+    check((await flash(page)).includes("ההגשה הידנית נרשמה"), "סימון הגשה ידנית עובד גם כשחלונות אישור חסומים");
+    console.log("\n13. תצוגת טלפון");
     const mobile = await browser.newPage({ ...(await import("playwright")).devices["iPhone 13"], locale: "he-IL" });
     await mobile.context().addCookies(await page.context().cookies());
     await mobile.goto(`${BASE}/dashboard`);

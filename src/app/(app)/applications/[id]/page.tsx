@@ -314,6 +314,23 @@ export default async function ApplicationPage({ params, searchParams }: { params
                   ⏳ {submitJob.status === "running" ? "ההגשה מתבצעת עכשיו באתר המלגה." : "הבקשה אושרה ונמצאת בתור ההגשה."} היא תוגש אוטומטית בדקות הקרובות, ותישלח אליך התראה בסיום.
                   רענן/י את הדף כדי לראות את הסטטוס העדכני.
                 </Alert>
+              ) : userCheck.ok && a.approvedAt && s.automationSupport !== "auto" ? (
+                <div className="space-y-3 text-sm">
+                  <Alert tone="blue">
+                    אישרת את הבקשה. אתר המלגה לא מאפשר הגשה אוטומטית, ולכן השלב הבא הוא להגיש אותה בעצמך באתר המלגה, לפי ההנחיות שבכרטיס &quot;הגשה ידנית מודרכת&quot;.
+                  </Alert>
+                  <a
+                    href={s.applicationUrl ?? s.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block w-full rounded-md bg-brand-600 px-4 py-2 text-center font-medium text-white hover:bg-brand-700"
+                  >
+                    פתיחת דף ההגשה הרשמי ↗
+                  </a>
+                  <a href="#manual" className="block text-center text-brand-700 underline">
+                    להנחיות ולסימון &quot;הגשתי&quot;
+                  </a>
+                </div>
               ) : userCheck.ok ? (
                 <>
                   <Alert tone="green">הבקשה מלאה ומאומתת ומוכנה להגשה.</Alert>
