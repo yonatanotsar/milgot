@@ -117,3 +117,11 @@ describe("aggregator links", () => {
     expect(isAggregatorUrl("https://thesandbox.online/he/build")).toBe(false);
   });
 });
+
+import { parseFeed } from "../src/lib/discovery/fetch";
+describe("sitemap sources", () => {
+  it("reads every <loc> of a sitemap", () => {
+    const xml = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://grantly.co.il/</loc></url><url><loc>https://grantly.co.il/scholarship/abc</loc></url></urlset>`;
+    expect(parseFeed(xml).map((l) => l.url)).toEqual(["https://grantly.co.il/", "https://grantly.co.il/scholarship/abc"]);
+  });
+});

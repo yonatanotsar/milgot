@@ -151,7 +151,11 @@ export async function fetchFeed(rawUrl: string): Promise<PageLink[]> {
 }
 
 export function parseFeed(xml: string): PageLink[] {
-  if (!/<(rss|feed|rdf)/i.test(xml)) throw new Error("הכתובת אינה פיד RSS/Atom");
+  // A sitemap (<urlset>) lists every page of a site: each <loc> is a link.
+  if (/<urlset\b/i.test(xml)) {
+    return [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)/gi)].map((m) => ({ url: decodeEntities(m[1].trim()), text: "" }));
+  }
+  if (!/<(rss|feed|rdf)/i.test(xml)) throw new Error("הכתובת אינה פיד RSS/Atom או מפת אתר");
   const items: PageLink[] = [];
   for (const m of xml.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)) {
     const block = m[0];

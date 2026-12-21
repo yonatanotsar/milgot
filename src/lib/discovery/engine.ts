@@ -370,7 +370,8 @@ async function runSource(src: DiscoverySource, log: RunLog) {
       await db.update(discoverySources).set({ lastContentHash: r.hash }).where(eq(discoverySources.id, src.id));
     }
   } else if (src.kind === "feed" && src.url) {
-    const items = await fetchFeed(src.url);
+    const filter = src.query?.trim();
+    const items = (await fetchFeed(src.url)).filter((l) => !filter || l.url.includes(filter));
     const r = await processLinks(items, src, log);
     created.push(...r.created);
     updated.push(...r.updated);
