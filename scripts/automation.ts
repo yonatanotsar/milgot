@@ -106,7 +106,7 @@ async function main() {
     // New matches get an application of their own (for users who turned this on).
     console.log(`[runner] נפתחו אוטומטית ${await autoOpenForAllUsers()} בקשות`);
     // Ready applications of users who authorised submission in advance.
-    console.log(`[runner] הוגשו לפי האישור הכללי ${await submitReadyForStandingUsers()} בקשות`);
+    console.log(`[runner] הוגשו לפי האישור הכללי ${await submitReadyForStandingUsers(() => ensure("submit"))} בקשות`);
     // Jobs queued while the scheduled work ran.
     await drainQueue();
   }

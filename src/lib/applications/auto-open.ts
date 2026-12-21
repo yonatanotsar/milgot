@@ -112,13 +112,14 @@ export async function autoOpenForAllUsers() {
  * For users who gave the standing authorisation: submits applications that are ready (awaiting approval)
  * and whose official form can be filled automatically. prepareApplication re-checks every gate first.
  */
-export async function submitReadyForStandingUsers() {
+export async function submitReadyForStandingUsers(beforeSubmitting?: () => Promise<void>) {
   const rows = await db
     .select({ userId: applications.userId, appId: applications.id })
     .from(applications)
     .innerJoin(users, eq(users.id, applications.userId))
     .innerJoin(scholarships, eq(scholarships.id, applications.scholarshipId))
     .where(and(eq(users.autoSubmitAll, true), eq(applications.status, "awaiting_approval"), eq(scholarships.automationSupport, "auto"), eq(scholarships.isSample, false)));
+  if (rows.length && beforeSubmitting) await beforeSubmitting();
   let n = 0;
   for (const r of rows) {
     const after = await prepareApplication(r.userId, r.appId, { generateDrafts: false }).catch((e) => (console.error("[standing-submit]", e), null));
