@@ -170,6 +170,12 @@ export async function submitForm(input: {
   successText?: string | null;
 }): Promise<SubmitResult> {
   return withPage(async (page) => {
+    // Sites often report a failed send in a pop-up (alert): keep its text so it is reported, not lost.
+    const popups: string[] = [];
+    page.on("dialog", (d) => {
+      popups.push(d.message());
+      d.dismiss().catch(() => undefined);
+    });
     const res = await page.goto(input.url, { waitUntil: "domcontentloaded" });
     if (!res || !res.ok()) return { ok: false, messageHe: `דף הבקשה אינו זמין (קוד ${res?.status() ?? "?"}).` };
     if (await detectCaptcha(page)) {
@@ -209,7 +215,10 @@ export async function submitForm(input: {
     await page.waitForTimeout(1500);
     const body = (await page.textContent("body")) ?? "";
     const screenshot = await page.screenshot({ fullPage: true });
-    const success = input.successText ? body.includes(input.successText) : /(התקבלה|נשלחה בהצלחה|תודה|received|thank you|submitted)/i.test(body);
+    const success = input.successText ? body.includes(input.successText) : /(התקבלה|התקבלו|קיבלנו|נשלחה בהצלחה|תודה|received|thank you|submitted|we have your)/i.test(body);
+    if (popups.length && !success) {
+      return { ok: false, messageHe: `האתר הציג הודעה ולא אישר את הקבלה: "${popups.join(" · ").slice(0, 300)}". הבקשה לא נשלחה — יש להגיש ידנית.`, screenshot };
+    }
     if (!success) {
       const err = /(שגיאה|error|invalid|נדרש)/i.test(body) ? "האתר החזיר הודעת שגיאה לאחר השליחה." : "לא זוהה אישור קבלה מהאתר.";
       return { ok: false, messageHe: `${err} יש לבדוק ידנית בדף הבקשה.`, screenshot };
