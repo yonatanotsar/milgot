@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { scholarshipChanges, scholarships } from "@/lib/db/schema";
 import { getScholarshipViews } from "@/lib/scholarships/views";
+import { monetaryVerdict } from "@/lib/scholarships/monetary";
 import { Alert, Badge, Card, CardTitle, Flash, Input, Label, LinkButton, PageHeader, Select, Textarea } from "@/components/ui";
 import { SampleBadge, ScoreBadge, StatusBadge, VolunteerBadge } from "@/components/badges";
 import { SubmitButton } from "@/components/submit-button";
@@ -41,6 +42,7 @@ export default async function ScholarshipPage({ params, searchParams }: { params
   const analyzing = !!(await pendingJob("analyze_form", id));
   const changes = await db.select().from(scholarshipChanges).where(eq(scholarshipChanges.scholarshipId, id)).orderBy(desc(scholarshipChanges.createdAt));
   const e = v.eligibility;
+  const money = monetaryVerdict(s);
   const fields = effectiveFields(s);
 
   return (
@@ -75,7 +77,15 @@ export default async function ScholarshipPage({ params, searchParams }: { params
         {s.isSample && <SampleBadge />}
         {s.verified ? <Badge tone="green">אומתה ידנית מול המקור</Badge> : <Badge tone="gray">לא אומתה ידנית</Badge>}
         {s.sourceConfirmed && <Badge tone="teal">הפרטים הושוו לטקסט המקור</Badge>}
+        {money.verdict === "not_money" && <Badge tone="amber">כנראה לא מלגה כספית</Badge>}
       </div>
+      {money.verdict !== "money" && (
+        <div className="mb-4">
+          <Alert tone="amber">
+            {money.reasonHe}. לכן האפליקציה לא תפתח ולא תגיש לה בקשה מעצמה, גם עם האישור הכללי. אם בכל זאת מעניין אותך, אפשר לפתוח בקשה ידנית.
+          </Alert>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

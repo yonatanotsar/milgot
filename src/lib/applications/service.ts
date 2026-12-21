@@ -1,5 +1,6 @@
 // Application lifecycle with persistence, history and notifications.
 import { and, eq } from "drizzle-orm";
+import { isCashAward } from "../scholarships/monetary";
 import { unlink } from "node:fs/promises";
 import { db } from "../db";
 import { applicationEvents, applications, documents, scholarships, users, type Application, type Scholarship } from "../db/schema";
@@ -44,7 +45,8 @@ async function standingFor(userId: string, s: Scholarship, profile?: Profile): P
   const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { autoSubmitAll: true, standingDeclaration: true } });
   if (!u?.autoSubmitAll) return { submit: false, declaration: false };
   const p = profile ?? (await getProfile(userId));
-  return { submit: volunteeringAcceptable(s, p), declaration: u.standingDeclaration };
+  // The standing authorisation covers cash awards only; anything else needs the user's own approval.
+  return { submit: volunteeringAcceptable(s, p) && isCashAward(s), declaration: u.standingDeclaration };
 }
 
 /** The application as the submission gate sees it: authorised by itself or by the standing authorisation. */

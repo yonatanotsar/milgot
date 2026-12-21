@@ -462,6 +462,12 @@ async function main() {
        values ('מלגת בדיקה לאוטומציה', 'קרן בדיקה', 'מלגה לתואר ראשון, ללא התנדבות.', $1, $1, (current_date + 30), 'open', $2::jsonb, $3::jsonb, '[]'::jsonb, 'none', 'ללא התנדבות', 'הבקשה התקבלה', false)`,
       [`${BASE}/demo-forms/sample-excellence?v=auto`, JSON.stringify([{ kind: "degree", values: ["bachelor"], required: true }]), JSON.stringify(["transcript", "student_confirmation"])],
     );
+    // A program's waiting list that also matches the profile: not a cash award, so it must not be opened.
+    await dbc.query(
+      `insert into scholarships (name, organization, description, source_url, application_url, deadline, status, criteria, required_documents, form_fields, volunteer_category, classification_reason, is_sample)
+       values ('תוכנית יזמות לבדיקה', 'גוף בדיקה', 'הירשמו לרשימת ההמתנה ונעדכן כשהמחזור הבא של התוכנית ייפתח.', $1, $1, (current_date + 30), 'open', $2::jsonb, '[]'::jsonb, '[]'::jsonb, 'none', 'ללא התנדבות', false)`,
+      [`${BASE}/demo-forms/sample-excellence?v=program`, JSON.stringify([{ kind: "degree", values: ["bachelor"], required: true }])],
+    );
     await page.goto(`${BASE}/settings#automation`);
     await auditPage(page, "הגדרות אוטומציה");
     await act(page, page.locator("form:has(input[name=enable][value=yes]) button[type=submit]"));
@@ -470,6 +476,8 @@ async function main() {
     check(autoApp.rows.length === 1, "נפתחה בקשה אחת בלבד למלגה המתאימה");
     const sampleOpened = await dbc.query("select count(*)::int as n from applications a join scholarships s on s.id=a.scholarship_id join application_events e on e.application_id=a.id where s.is_sample and e.type='auto_open'");
     check(sampleOpened.rows[0].n === 0, "מלגות לדוגמה אינן נפתחות אוטומטית");
+    const programOpened = await dbc.query("select count(*)::int as n from applications a join scholarships s on s.id=a.scholarship_id where s.name='תוכנית יזמות לבדיקה'");
+    check(programOpened.rows[0].n === 0, "רשימת המתנה לתוכנית (לא מלגה כספית) אינה נפתחת אוטומטית");
     await runner(page); // form analysis (queued in queue mode)
     await page.goto(`${BASE}/settings#automation`);
     const standingForm = page.locator("form:has(input[name=declaration])");

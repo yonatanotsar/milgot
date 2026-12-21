@@ -11,6 +11,7 @@ import { notify } from "../notifications";
 import { addEvent, getOrCreateApplication, prepareApplication } from "./service";
 import { volunteeringAcceptable } from "./compute";
 import type { Criterion } from "../types";
+import { isCashAward } from "../scholarships/monetary";
 
 const PLACEHOLDER = /לא\s+חולצו\s+אוטומטית/;
 
@@ -43,6 +44,10 @@ export async function findMatches(userId: string): Promise<Match[]> {
       isSample: scholarships.isSample,
       volunteerCategory: scholarships.volunteerCategory,
       volunteerHours: scholarships.volunteerHours,
+      description: scholarships.description,
+      amountMin: scholarships.amountMin,
+      amountMax: scholarships.amountMax,
+      amountText: scholarships.amountText,
     })
     .from(scholarships);
   const out: Match[] = [];
@@ -52,6 +57,8 @@ export async function findMatches(userId: string): Promise<Match[]> {
     if (d !== null && d < 0) continue;
     const criteria = (s.criteria ?? []) as Criterion[];
     if (!criteria.length || criteria.some((c) => c.kind === "text" && PLACEHOLDER.test(c.text))) continue;
+    // Only cash awards: a program's waiting list or a course is left for the user to look at.
+    if (!isCashAward(s)) continue;
     if (s.volunteerCategory === "required" && !volunteeringAcceptable(s, profile)) continue;
     const e = evaluateEligibility(criteria, profile);
     if (!worthOpening(e.results)) continue;
