@@ -175,7 +175,8 @@ export async function prepareApplication(userId: string, appId: string, opts: { 
       link: `/applications/${app.id}`,
       dedupeKey: `ready:${app.id}`,
     });
-    if (opts.allowAutoSubmit !== false && (updated.autoSubmitAuthorized || standing.submit) && s.automationSupport === "auto") {
+    // After an unclear attempt (it may have gone through) only the user submits again, so nothing is sent twice.
+    if (opts.allowAutoSubmit !== false && !updated.lastError && (updated.autoSubmitAuthorized || standing.submit) && s.automationSupport === "auto") {
       try {
         return await submitApplication(userId, app.id, "auto");
       } catch (err) {

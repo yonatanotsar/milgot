@@ -1,7 +1,7 @@
 // Opens applications by itself for scholarships that match the user's profile (an opt-in setting).
 // Only scholarships whose conditions were actually read and checked are opened: at least one condition
 // is met, none rules the user out, and the volunteering fits what the user agreed to.
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "../db";
 import { applications, scholarships, users } from "../db/schema";
 import { getProfile } from "../profile";
@@ -111,6 +111,7 @@ export async function autoOpenForAllUsers() {
 /**
  * For users who gave the standing authorisation: submits applications that are ready (awaiting approval)
  * and whose official form can be filled automatically. prepareApplication re-checks every gate first.
+ * An application whose last attempt ended unclearly is not retried here: it may have gone through, so the user checks it.
  */
 export async function submitReadyForStandingUsers(beforeSubmitting?: () => Promise<void>) {
   const rows = await db
@@ -118,7 +119,7 @@ export async function submitReadyForStandingUsers(beforeSubmitting?: () => Promi
     .from(applications)
     .innerJoin(users, eq(users.id, applications.userId))
     .innerJoin(scholarships, eq(scholarships.id, applications.scholarshipId))
-    .where(and(eq(users.autoSubmitAll, true), eq(applications.status, "awaiting_approval"), eq(scholarships.automationSupport, "auto"), eq(scholarships.isSample, false)));
+    .where(and(eq(users.autoSubmitAll, true), eq(applications.status, "awaiting_approval"), eq(scholarships.automationSupport, "auto"), eq(scholarships.isSample, false), isNull(applications.lastError)));
   if (rows.length && beforeSubmitting) await beforeSubmitting();
   let n = 0;
   for (const r of rows) {
