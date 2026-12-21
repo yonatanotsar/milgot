@@ -37,7 +37,21 @@ export interface FormAnalysis {
   submitSelector: string | null;
 }
 
+/** Scholarship listing sites: their pages describe a scholarship but are not where one applies (their forms are feedback, search, newsletter). */
+const AGGREGATOR_HOSTS = /(^|\.)(grantly\.co\.il|study\.co\.il|milgapo\.co\.il|hon\.co\.il|walla\.co\.il)$/i;
+
+export function isAggregatorUrl(url: string): boolean {
+  try {
+    return AGGREGATOR_HOSTS.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export async function analyzeForm(url: string): Promise<FormAnalysis> {
+  if (isAggregatorUrl(url)) {
+    return { ok: false, fields: [], automationSupport: "manual", noteHe: "קישור ההגשה מוביל לאתר ריכוז מלגות ולא לטופס הרשמי. יש להגיש דרך העמוד הרשמי של המלגה.", submitSelector: null };
+  }
   return withPage(async (page) => {
     const res = await page.goto(url, { waitUntil: "domcontentloaded" });
     if (!res || !res.ok()) {
@@ -45,7 +59,25 @@ export async function analyzeForm(url: string): Promise<FormAnalysis> {
     }
     const captcha = await detectCaptcha(page);
     const raw = await page.evaluate(() => {
-      const form = document.querySelector("form");
+      // tsx/esbuild wraps named functions with a __name helper that does not exist inside the page.
+      (globalThis as unknown as { __name: unknown }).__name = (f: unknown) => f;
+      // Pick the page's application form: skip site-search and newsletter boxes, then take the form with the most fields.
+      const fillable = (f: Element) =>
+        Array.from(f.querySelectorAll("input, textarea, select")).filter((el) => {
+          const t = (el.getAttribute("type") ?? el.tagName).toLowerCase();
+          return !["hidden", "submit", "button", "reset", "image"].includes(t);
+        });
+      const isSearch = (f: Element) => {
+        if (f.getAttribute("role") === "search" || f.closest("[role=search], header, nav")) return true;
+        if (/search|חיפוש/i.test(`${f.getAttribute("action") ?? ""} ${f.id} ${f.className}`)) return true;
+        const els = fillable(f);
+        return els.some((el) => el.getAttribute("type") === "search") ||
+          els.every((el) => /^(q|s|keys|search|query|search_api_fulltext)$/i.test(el.getAttribute("name") ?? "") ||
+            /חיפוש|search/i.test(`${el.getAttribute("placeholder") ?? ""} ${el.getAttribute("aria-label") ?? ""}`));
+      };
+      const candidates = Array.from(document.querySelectorAll("form")).filter((f) => !isSearch(f) && fillable(f).length >= 2);
+      candidates.sort((a, b) => fillable(b).length - fillable(a).length);
+      const form = candidates[0];
       if (!form) return null;
       const out: { selector: string; label: string; tag: string; type: string; required: boolean; options: string[]; maxWords: number | null }[] = [];
       const els = Array.from(form.querySelectorAll("input, textarea, select")) as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[];
@@ -165,7 +197,15 @@ export async function submitForm(input: {
         await loc.fill(v);
       }
     }
-    await Promise.all([page.waitForLoadState("domcontentloaded").catch(() => undefined), page.locator(input.submitSelector).first().click()]);
+    // Click the submit button of the form that holds the filled fields, never another form on the page (e.g. site search).
+    let submitLoc = page.locator(input.submitSelector).first();
+    const anchor = input.fields.find((f) => f.selector && f.type !== "file");
+    if (anchor?.selector) {
+      const form = page.locator(anchor.selector).first().locator("xpath=ancestor::form[1]");
+      const own = form.locator("button[type=submit], input[type=submit], button:not([type])").first();
+      if ((await own.count()) > 0) submitLoc = own;
+    }
+    await Promise.all([page.waitForLoadState("domcontentloaded").catch(() => undefined), submitLoc.click()]);
     await page.waitForTimeout(1500);
     const body = (await page.textContent("body")) ?? "";
     const screenshot = await page.screenshot({ fullPage: true });

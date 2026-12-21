@@ -108,3 +108,12 @@ describe("form label mapping", () => {
     expect(mapLabelToProfileKey("שם המוסד")).not.toBe("fullName");
   });
 });
+
+import { isAggregatorUrl } from "../src/lib/automation/browser";
+describe("aggregator links", () => {
+  it("are never treated as application forms", () => {
+    expect(isAggregatorUrl("https://grantly.co.il/scholarship/abc")).toBe(true);
+    expect(isAggregatorUrl("https://www.study.co.il/x")).toBe(true);
+    expect(isAggregatorUrl("https://thesandbox.online/he/build")).toBe(false);
+  });
+});

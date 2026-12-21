@@ -9,6 +9,11 @@ export default async function DemoForm({ params }: { params: Promise<{ slug: str
   if (!def) notFound();
   return (
     <main className="mx-auto max-w-2xl p-6">
+      {/* A site-search box like real scholarship sites have: the automation must ignore it. */}
+      <form method="get" action="/demo-forms/search" className="mb-4 flex gap-2 text-sm">
+        <input name="keys" aria-label="חיפוש באתר" className="flex-1 rounded border px-2 py-1" />
+        <button type="submit" className="rounded border px-3">חיפוש</button>
+      </form>
       <div className="mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
         זהו טופס הדגמה פנימי לבדיקת מנגנון המילוי וההגשה של המערכת. הוא אינו שייך לגוף אמיתי.
       </div>
