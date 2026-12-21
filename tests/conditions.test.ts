@@ -106,6 +106,11 @@ describe("form label mapping", () => {
     expect(mapLabelToProfileKey("תוכנית לימודים")).toBe("fieldOfStudy");
     expect(mapLabelToProfileKey("שלב נוכחי")).toBe("degree");
     expect(mapLabelToProfileKey("שם המוסד")).not.toBe("fullName");
+    expect(mapLabelToProfileKey("שם פרטי")).toBe("firstName");
+    expect(mapLabelToProfileKey("שם משפחה")).toBe("lastName");
+    expect(mapLabelToProfileKey("שם ושם משפחה")).toBe("fullName");
+    expect(mapLabelToProfileKey("מה הסניף הקרוב אליך?")).toBeUndefined();
+    expect(mapLabelToProfileKey("מספר סניף")).toBe("bankBranch");
   });
 });
 

@@ -2,6 +2,8 @@
 import { normalizeTerm } from "../scholarships/synonyms";
 
 const PROFILE_PATTERNS: [RegExp, string][] = [
+  [/(שם\s*פרטי|first\s*name|given\s*name)/i, "firstName"],
+  [/((?<!ו)שם\s*(ה)?משפחה|last\s*name|surname|family\s*name)/i, "lastName"],
   [/(שם\s*מלא|full\s*name|^name$|^שם$|^שם\s*(ה)?(מגיש|מועמד)\S*$|שם\s*ושם\s*משפחה)/i, "fullName"],
   [/(ת[.״"]?\s*ז|תעודת\s*זהות|מספר\s*זהות|id\s*(number|no)|national\s*id)/i, "idNumber"],
   [/(תאריך\s*לידה|date\s*of\s*birth|birth\s*date|dob)/i, "dateOfBirth"],
@@ -24,7 +26,7 @@ const PROFILE_PATTERNS: [RegExp, string][] = [
   [/(נפשות|household\s*size)/i, "householdSize"],
   [/(הכנסה|income)/i, "monthlyHouseholdIncome"],
   [/(בנק|bank\s*name)/i, "bankName"],
-  [/(סניף|branch)/i, "bankBranch"],
+  [/(סניף\s*(ה)?בנק|מספר\s*(ה)?סניף|bank\s*branch|branch\s*(number|no|code))/i, "bankBranch"],
   [/(מספר\s*חשבון|account\s*number)/i, "bankAccount"],
 ];
 

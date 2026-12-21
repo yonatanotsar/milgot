@@ -54,11 +54,9 @@ export function isPreSubmission(s: string) {
 
 /** All fields the application needs: the form fields plus a file field for every required document not already on the form. */
 export function effectiveFields(s: ScholarshipLite): FormField[] {
-  // Forms analysed before a label pattern was added still get matched to the profile now.
+  // Matched again with the current label patterns, so forms analysed earlier benefit from later fixes.
   const fields = s.formFields.map((f) =>
-    !f.profileKey && ["text", "select", "email", "tel", "date", "number"].includes(f.type)
-      ? { ...f, profileKey: mapLabelToProfileKey(f.labelHe) }
-      : f,
+    ["text", "select", "email", "tel", "date", "number"].includes(f.type) ? { ...f, profileKey: mapLabelToProfileKey(f.labelHe) } : f,
   );
   const docTypesOnForm = new Set(fields.filter((f) => f.documentType).map((f) => f.documentType));
   for (const t of s.requiredDocuments) {
@@ -67,6 +65,20 @@ export function effectiveFields(s: ScholarshipLite): FormField[] {
     }
   }
   return fields;
+}
+
+/**
+ * A profile value, including first and last name taken from the full name. Only a two-word name is split:
+ * with more words it is not known which belong to the family name, so the field is left for the user.
+ */
+function profileValue(profile: Profile, key: string): string | undefined {
+  if (key === "firstName" || key === "lastName") {
+    const parts = String(profile.fullName ?? "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length !== 2) return undefined;
+    return key === "firstName" ? parts[0] : parts[1];
+  }
+  const v = (profile as Record<string, unknown>)[key];
+  return v === undefined || v === null ? undefined : (v as string);
 }
 
 function pickDocument(docs: DocLite[], type: string): DocLite | undefined {
@@ -178,10 +190,13 @@ export function computeApplication(
       answers[f.key] = prev;
       done = true;
     } else if (f.profileKey) {
-      const raw = profile[f.profileKey];
+      const raw = profileValue(profile, f.profileKey);
       if (raw) {
         answers[f.key] = { value: displayProfileValue(f.profileKey, raw), source: "profile", verified: true, updatedAt: now };
         done = true;
+      } else if (f.required && (f.profileKey === "firstName" || f.profileKey === "lastName")) {
+        // Not a profile field of its own: the user types it into this application.
+        missing.push({ kind: "answer", key: `answer:${applicationId}:${f.key}`, labelHe: f.labelHe, fieldKey: f.key });
       } else if (f.required) {
         missing.push({ kind: "profile_field", key: `profile:${f.profileKey}`, labelHe: profileFieldLabel(f.profileKey), fieldKey: f.key });
       }
