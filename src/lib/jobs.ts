@@ -44,6 +44,28 @@ export async function runDeadlineChecks() {
     });
     if (r) sent++;
   }
+  // Applications waiting for a submission period to open: a week before, and on the day it opens.
+  for (const a of apps) {
+    const s = byId.get(a.scholarshipId);
+    if (!s || !isPreSubmission(a.status) || !s.opensAt) continue;
+    const o = daysUntil(s.opensAt);
+    if (o === null || o > 7 || o < -14) continue;
+    if (o <= 0 && s.status === "upcoming") {
+      await db.update(scholarships).set({ status: "open", updatedAt: new Date() }).where(eq(scholarships.id, s.id));
+      s.status = "open";
+    }
+    const opened = o <= 0;
+    const r = await notify({
+      userId: a.userId,
+      priority: opened ? "critical" : "important",
+      type: "deadline",
+      title: opened ? `ההגשה נפתחה: ${s.name}` : `עוד ${o} ימים נפתחת ההגשה: ${s.name}`,
+      body: `${opened ? "אפשר להגיש עכשיו" : `ההגשה נפתחת ב-${formatDate(s.opensAt)}`}${s.automationSupport === "auto" ? "." : ". ההגשה נעשית באתר הרשמי של המלגה — פרטי הבקשה מוכנים בעמוד הבקשה."}`,
+      link: `/applications/${a.id}`,
+      dedupeKey: `opens:${a.id}:${s.opensAt}:${opened ? "open" : "soon"}`,
+    });
+    if (r) sent++;
+  }
   // Matching scholarships the user hasn't started yet, closing within a week.
   const allUsers = await db.select({ id: users.id }).from(users);
   for (const u of allUsers) {

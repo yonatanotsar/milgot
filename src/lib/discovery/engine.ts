@@ -251,6 +251,11 @@ export async function upsertScholarship(rec: NewScholarship, log?: RunLog): Prom
   }
   if (!existing.verified) {
     const { formFields: _ff, automationSupport: _as, ...rest } = rec;
+    // A page that names no opening date does not erase a known future one (e.g. "submissions open in June").
+    if (!rest.opensAt && existing.opensAt && (daysUntil(existing.opensAt) ?? -1) > 0) {
+      rest.opensAt = existing.opensAt;
+      if (rest.status === "unknown") rest.status = "upcoming";
+    }
     // Keep form analysis results; refresh everything else.
     await db
       .update(scholarships)

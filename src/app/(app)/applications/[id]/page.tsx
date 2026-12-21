@@ -23,7 +23,7 @@ import {
 import { canSubmit, effectiveFields, eligibilityCheckItem, isPreSubmission, missingSummaryHe } from "@/lib/applications/compute";
 import { evaluateEligibility } from "@/lib/scholarships/eligibility";
 import { ACTOR, AUTOMATION, DOCUMENT_STATUS, DOCUMENT_TYPES } from "@/lib/i18n/he";
-import { deadlineLabel, formatAmountRange, formatDate, formatDateTime } from "@/lib/format";
+import { daysUntil, deadlineLabel, formatAmountRange, formatDate, formatDateTime } from "@/lib/format";
 import { lastJob } from "@/lib/automation/queue";
 import { CopyToClaude } from "@/components/copy-to-claude";
 import { essayPrompt } from "@/lib/ai/manual-prompts";
@@ -50,6 +50,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const docs = await db.select().from(documents).where(eq(documents.userId, user.id));
   const events = await db.select().from(applicationEvents).where(eq(applicationEvents.applicationId, a.id)).orderBy(desc(applicationEvents.createdAt));
   const fields = effectiveFields(s);
+  const opensIn = daysUntil(s.opensAt);
   const open = isPreSubmission(a.status);
   const userCheck = canSubmit(a, s, "user_click");
   const submitJob = await lastJob("submit", a.id);
@@ -334,7 +335,18 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 </div>
               ) : userCheck.ok ? (
                 <>
-                  <Alert tone="green">הבקשה מלאה ומאומתת ומוכנה להגשה.</Alert>
+                  {opensIn !== null && opensIn > 0 && (
+                    <div className="mb-3">
+                      <Alert tone="amber">
+                        ההגשה עוד לא נפתחה. היא צפויה להיפתח ב-{formatDate(s.opensAt)}. נשלח לך תזכורת שבוע לפני ובפתיחה.
+                      </Alert>
+                    </div>
+                  )}
+                  <Alert tone="green">
+                    {s.automationSupport !== "auto" && fields.length === 0
+                      ? "כל מה שאפשר להכין כאן מוכן. ההגשה עצמה נעשית רק באתר הרשמי של המלגה."
+                      : "הבקשה מלאה ומאומתת ומוכנה להגשה."}
+                  </Alert>
                   <form action={submitAction} className="mt-3 space-y-3 text-sm">
                     <input type="hidden" name="appId" value={a.id} />
                     <label className="flex items-start gap-2">
