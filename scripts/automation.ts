@@ -15,7 +15,7 @@ import { analyzeScholarshipForm } from "../src/lib/scholarships/service";
 import { ocrStoredDocument } from "../src/lib/documents";
 import { runDeadlineChecks } from "../src/lib/jobs";
 import { runDiscovery } from "../src/lib/discovery/engine";
-import { autoOpenForAllUsers } from "../src/lib/applications/auto-open";
+import { autoOpenForAllUsers, submitReadyForStandingUsers } from "../src/lib/applications/auto-open";
 import type { AutomationJob } from "../src/lib/db/schema";
 
 // Execute inline here, never re-queue (env.automationMode is read at call time).
@@ -105,6 +105,8 @@ async function main() {
     }
     // New matches get an application of their own (for users who turned this on).
     console.log(`[runner] נפתחו אוטומטית ${await autoOpenForAllUsers()} בקשות`);
+    // Ready applications of users who authorised submission in advance.
+    console.log(`[runner] הוגשו לפי האישור הכללי ${await submitReadyForStandingUsers()} בקשות`);
     // Jobs queued while the scheduled work ran.
     await drainQueue();
   }
