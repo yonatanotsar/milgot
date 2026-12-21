@@ -2,7 +2,7 @@
 import { normalizeTerm } from "../scholarships/synonyms";
 
 const PROFILE_PATTERNS: [RegExp, string][] = [
-  [/(שם\s*מלא|full\s*name|^name$|שם\s*ושם\s*משפחה)/i, "fullName"],
+  [/(שם\s*מלא|full\s*name|^name$|^שם$|^שם\s*(ה)?(מגיש|מועמד)\S*$|שם\s*ושם\s*משפחה)/i, "fullName"],
   [/(ת[.״"]?\s*ז|תעודת\s*זהות|מספר\s*זהות|id\s*(number|no)|national\s*id)/i, "idNumber"],
   [/(תאריך\s*לידה|date\s*of\s*birth|birth\s*date|dob)/i, "dateOfBirth"],
   [/(דוא[״"]?ל|דואר\s*אלקטרוני|אימייל|מייל|e-?mail)/i, "email"],
@@ -11,9 +11,9 @@ const PROFILE_PATTERNS: [RegExp, string][] = [
   [/(עיר|ישוב|יישוב|city|town)/i, "city"],
   [/(אזרחות|citizenship|nationality)/i, "citizenship"],
   [/(מוסד\s*(ה)?לימודים|אוניברסיטה|מכללה|institution|university|college)/i, "institution"],
-  [/(חוג|תחום\s*(ה)?לימודים|מגמה|field\s*of\s*study|major|faculty)/i, "fieldOfStudy"],
+  [/(חוג|תחום\s*(ה)?לימודים|תוכנית\s*(ה)?לימודים|תכנית\s*(ה)?לימודים|מגמה|field\s*of\s*study|major|faculty)/i, "fieldOfStudy"],
   [/(שנת\s*לימודים|academic\s*year|year\s*of\s*study)/i, "academicYear"],
-  [/(סוג\s*(ה)?תואר|degree)/i, "degree"],
+  [/(סוג\s*(ה)?תואר|degree|שלב\s*(ה)?(נוכחי|לימודים|אקדמי)|study\s*level|academic\s*level)/i, "degree"],
   [/(בגרות|matriculation|bagrut)/i, "bagrutAverage"],
   [/(פסיכומטרי|psychometric)/i, "psychometricScore"],
   [/(ממוצע|gpa|grade\s*average)/i, "gpa"],

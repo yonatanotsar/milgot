@@ -98,3 +98,13 @@ describe("opening applications by itself", () => {
     expect(worthOpening([])).toBe(false);
   });
 });
+
+import { mapLabelToProfileKey } from "../src/lib/automation/field-map";
+describe("form label mapping", () => {
+  it("maps short and level labels", () => {
+    expect(mapLabelToProfileKey("שם")).toBe("fullName");
+    expect(mapLabelToProfileKey("תוכנית לימודים")).toBe("fieldOfStudy");
+    expect(mapLabelToProfileKey("שלב נוכחי")).toBe("degree");
+    expect(mapLabelToProfileKey("שם המוסד")).not.toBe("fullName");
+  });
+});

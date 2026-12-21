@@ -5,6 +5,7 @@ import type { Profile } from "../profile";
 import { DOCUMENT_TYPES } from "../i18n/he";
 import { displayProfileValue, profileFieldLabel } from "../profile-fields";
 import { daysUntil } from "../format";
+import { mapLabelToProfileKey } from "../automation/field-map";
 
 export interface DocLite {
   id: string;
@@ -53,7 +54,12 @@ export function isPreSubmission(s: string) {
 
 /** All fields the application needs: the form fields plus a file field for every required document not already on the form. */
 export function effectiveFields(s: ScholarshipLite): FormField[] {
-  const fields = [...s.formFields];
+  // Forms analysed before a label pattern was added still get matched to the profile now.
+  const fields = s.formFields.map((f) =>
+    !f.profileKey && ["text", "select", "email", "tel", "date", "number"].includes(f.type)
+      ? { ...f, profileKey: mapLabelToProfileKey(f.labelHe) }
+      : f,
+  );
   const docTypesOnForm = new Set(fields.filter((f) => f.documentType).map((f) => f.documentType));
   for (const t of s.requiredDocuments) {
     if (!docTypesOnForm.has(t)) {

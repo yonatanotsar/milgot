@@ -58,7 +58,16 @@ export async function analyzeForm(url: string): Promise<FormAnalysis> {
         if (!selector) continue;
         let label = "";
         if (id) label = document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent ?? "";
-        if (!label) label = el.closest("label")?.textContent ?? el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? name ?? "";
+        if (!label) {
+          // A label that wraps the field also contains a <select>'s option texts: read it without them.
+          const wrap = el.closest("label");
+          if (wrap) {
+            const copy = wrap.cloneNode(true) as HTMLElement;
+            copy.querySelectorAll("select, option, textarea").forEach((n) => n.remove());
+            label = copy.textContent ?? "";
+          }
+        }
+        if (!label.trim()) label = el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? name ?? "";
         const mw = el.getAttribute("data-max-words");
         out.push({
           selector,
