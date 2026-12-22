@@ -148,3 +148,22 @@ describe("more spelled-out conditions", () => {
     expect(v("תחום לימודים: רפואה, סיעוד או חינוך", base)).toBe(false);
   });
 });
+
+import { settleVolunteering } from "../src/lib/applications/auto-open";
+describe("volunteering commitment", () => {
+  const res = [{ criterion: { kind: "text", text: "כוללת התחייבות להתנדבות", required: true }, outcome: "verify" }] as never[];
+  it("is met when the known hours fit the user's limit", () => {
+    const p = { volunteerPreference: "depends", maxVolunteerHours: "120" };
+    expect((settleVolunteering(res, { volunteerCategory: "required", volunteerHours: 100 }, p)[0] as { outcome: string }).outcome).toBe("met");
+    expect((settleVolunteering(res, { volunteerCategory: "required", volunteerHours: 140 }, p)[0] as { outcome: string }).outcome).toBe("verify");
+    expect((settleVolunteering(res, { volunteerCategory: "needs_verification", volunteerHours: null }, p)[0] as { outcome: string }).outcome).toBe("verify");
+  });
+});
+
+describe("final-letter forms", () => {
+  it("reads לוחם and תומך", () => {
+    expect(v("מיועדת ל: לוחם משוחרר", { serviceType: "combat" })).toBe(true);
+    expect(v("מיועדת ל: לוחם משוחרר", { serviceType: "regular" })).toBe(false);
+    expect(v("תומך לחימה", { serviceType: "combat_support" })).toBe(true);
+  });
+});

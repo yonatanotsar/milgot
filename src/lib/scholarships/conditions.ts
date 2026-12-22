@@ -97,8 +97,8 @@ const DETECTORS: Detector[] = [
   { re: /(^|\s)(נשים|לנשים|סטודנטיות|אימהות|בנות)(\s|$)/, test: (p, c) => (/גברים/.test(c) ? null : p.gender ? p.gender === "female" : null) },
   { re: /(^|\s)גברים(\s|$)/, test: (p, c) => (/נשים/.test(c) ? null : p.gender ? p.gender === "male" : null) },
   // Military service.
-  { re: /לוחמ|קרבי|תעודת\s+לוחם/, test: (p) => (p.serviceType ? p.serviceType === "combat" : null) },
-  { re: /תומכ(י)?\s+לחימה/, test: (p) => (p.serviceType ? ["combat", "combat_support"].includes(p.serviceType) : null) },
+  { re: /לוחמ|לוחם|קרבי|תעודת\s+לוחם/, test: (p) => (p.serviceType ? p.serviceType === "combat" : null) },
+  { re: /תומכ(י)?\s+לחימה|תומך\s+לחימה/, test: (p) => (p.serviceType ? ["combat", "combat_support"].includes(p.serviceType) : null) },
   { re: /שירות\s+לאומי|שירות\s+אזרחי/, test: (p) => (p.serviceType ? p.serviceType === "national_service" : null) },
   { re: /חייל(ים|ת|ות)?\s+משוחרר|שירות\s+צבאי|שירות\s+חובה/, test: (p) => servedInArmy(p) },
   { re: /עתוד/, test: () => null },

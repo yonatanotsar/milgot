@@ -24,6 +24,21 @@ export function worthOpening(results: { criterion: Criterion; outcome: string }[
   return results.length > 0 && results.every((r) => r.outcome === "met" || (r.criterion.required === false && r.outcome !== "unmet"));
 }
 
+/**
+ * "כוללת התחייבות להתנדבות" cannot be settled from the text alone: it is met when the scholarship's known
+ * volunteering (category and hours) fits what the user agreed to in the profile.
+ */
+export function settleVolunteering<T extends { criterion: Criterion; outcome: string }>(
+  results: T[],
+  s: { volunteerCategory: string; volunteerHours: number | null },
+  profile: Parameters<typeof volunteeringAcceptable>[1],
+): T[] {
+  const ok = volunteeringAcceptable(s, profile);
+  return results.map((r) =>
+    r.criterion.kind === "text" && /התחייבות\s+להתנדבות/.test(r.criterion.text) && r.outcome !== "unmet" && ok ? { ...r, outcome: "met" } : r,
+  );
+}
+
 export interface Match {
   scholarshipId: string;
   name: string;
@@ -61,7 +76,7 @@ export async function findMatches(userId: string): Promise<Match[]> {
     if (!isCashAward(s)) continue;
     if (s.volunteerCategory === "required" && !volunteeringAcceptable(s, profile)) continue;
     const e = evaluateEligibility(criteria, profile);
-    if (!worthOpening(e.results)) continue;
+    if (!worthOpening(settleVolunteering(e.results, s, profile))) continue;
     out.push({ scholarshipId: s.id, name: s.name, score: e.score });
   }
   return out.sort((a, b) => b.score - a.score);
@@ -164,9 +179,10 @@ export async function findCandidates(userId: string): Promise<Candidate[]> {
     const criteria = (s.criteria ?? []) as Criterion[];
     if (!criteria.length) continue;
     const e = evaluateEligibility(criteria, profile);
-    if (e.hasBlockingUnmet || worthOpening(e.results)) continue;
-    const met = e.results.filter((r) => r.outcome === "met").length;
-    const unclear = e.results.filter((r) => r.outcome === "verify" || r.outcome === "unknown").map((r) => (r.criterion.kind === "text" ? r.criterion.text : r.explanationHe));
+    const results = settleVolunteering(e.results, s, profile);
+    if (e.hasBlockingUnmet || worthOpening(results)) continue;
+    const met = results.filter((r) => r.outcome === "met").length;
+    const unclear = results.filter((r) => r.outcome === "verify" || r.outcome === "unknown").map((r) => (r.criterion.kind === "text" ? r.criterion.text : r.explanationHe));
     out.push({ scholarshipId: s.id, name: s.name, score: e.score, deadline: s.deadline, status: s.status, unclear, met });
   }
   return out.sort((a, b) => b.met - a.met || b.score - a.score);
