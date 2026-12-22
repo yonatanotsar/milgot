@@ -135,3 +135,39 @@ export async function submitReadyForStandingUsers(beforeSubmitting?: () => Promi
   }
   return n;
 }
+
+export interface Candidate {
+  scholarshipId: string;
+  name: string;
+  score: number;
+  deadline: string | null;
+  status: string;
+  /** Conditions the app could not settle from the profile, as written on the scholarship. */
+  unclear: string[];
+  met: number;
+}
+
+/**
+ * Cash awards that rule nothing out for the user but were not opened because some condition could not be
+ * checked from the profile. Shown to the user to decide, and used to see which conditions the app misses.
+ */
+export async function findCandidates(userId: string): Promise<Candidate[]> {
+  const profile = await getProfile(userId);
+  const taken = new Set((await db.select({ id: applications.scholarshipId }).from(applications).where(eq(applications.userId, userId))).map((r) => r.id));
+  const rows = await db.select().from(scholarships);
+  const out: Candidate[] = [];
+  for (const s of rows) {
+    if (taken.has(s.id) || s.isSample || s.status === "closed") continue;
+    const d = daysUntil(s.deadline);
+    if (d !== null && d < 0) continue;
+    if (!isCashAward(s)) continue;
+    const criteria = (s.criteria ?? []) as Criterion[];
+    if (!criteria.length) continue;
+    const e = evaluateEligibility(criteria, profile);
+    if (e.hasBlockingUnmet || worthOpening(e.results)) continue;
+    const met = e.results.filter((r) => r.outcome === "met").length;
+    const unclear = e.results.filter((r) => r.outcome === "verify" || r.outcome === "unknown").map((r) => (r.criterion.kind === "text" ? r.criterion.text : r.explanationHe));
+    out.push({ scholarshipId: s.id, name: s.name, score: e.score, deadline: s.deadline, status: s.status, unclear, met });
+  }
+  return out.sort((a, b) => b.met - a.met || b.score - a.score);
+}

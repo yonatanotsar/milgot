@@ -7,7 +7,7 @@ import { refreshOpenApplications } from "@/lib/applications/service";
 import { PRE_SUBMISSION } from "@/lib/applications/compute";
 import { userFromUploadToken } from "@/lib/upload-tokens";
 import { audit } from "@/lib/audit";
-import { autoOpenMatches } from "@/lib/applications/auto-open";
+import { autoOpenMatches, findCandidates } from "@/lib/applications/auto-open";
 
 /**
  * Re-checks the user's open applications against the current profile and documents (autofill + missing items).
@@ -23,5 +23,7 @@ export async function POST(req: Request) {
     .from(applications)
     .where(and(eq(applications.userId, user.id), inArray(applications.status, PRE_SUBMISSION)));
   await audit(user.id, "applications.refresh");
-  return NextResponse.json({ ok: true, open, opened: opened.map((m) => m.name) });
+  // Scholarships left for the user to decide on, with the conditions the app could not check (no profile values).
+  const candidates = (await findCandidates(user.id).catch(() => [])).map((c) => ({ name: c.name, score: c.score, deadline: c.deadline, status: c.status, met: c.met, unclear: c.unclear }));
+  return NextResponse.json({ ok: true, open, opened: opened.map((m) => m.name), candidates });
 }
