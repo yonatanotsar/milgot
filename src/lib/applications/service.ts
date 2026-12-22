@@ -6,7 +6,7 @@ import { db } from "../db";
 import { applicationEvents, applications, documents, scholarships, users, type Application, type Scholarship } from "../db/schema";
 import { getProfile, redactForAi, type Profile } from "../profile";
 import { evaluateEligibility } from "../scholarships/eligibility";
-import { canSubmit, computeApplication, effectiveFields, eligibilityCheckItem, isPreSubmission, missingSummaryHe, nextStatus, volunteeringAcceptable } from "./compute";
+import { canSubmit, computeApplication, effectiveFields, eligibilityCheckItem, isPreSubmission, missingSummaryHe, nextStatus, volunteeringAcceptable, commitmentHours } from "./compute";
 import type { Answer, ApplicationStatus, FormField } from "../types";
 import { APPLICATION_STATUS } from "../i18n/he";
 import { notify } from "../notifications";
@@ -46,7 +46,7 @@ async function standingFor(userId: string, s: Scholarship, profile?: Profile): P
   if (!u?.autoSubmitAll) return { submit: false, declaration: false };
   const p = profile ?? (await getProfile(userId));
   // The standing authorisation covers cash awards only; anything else needs the user's own approval.
-  return { submit: volunteeringAcceptable(s, p) && isCashAward(s), declaration: u.standingDeclaration };
+  return { submit: volunteeringAcceptable({ ...s, volunteerHours: commitmentHours(s.description) ?? s.volunteerHours }, p) && isCashAward(s), declaration: u.standingDeclaration };
 }
 
 /** The application as the submission gate sees it: authorised by itself or by the standing authorisation. */

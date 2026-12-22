@@ -24,6 +24,25 @@ export function isTruthDeclaration(label: string): boolean {
 }
 
 /** Whether a scholarship's volunteering fits what the user said they are willing to do (for submitting without asking). */
+/**
+ * Total hours of a volunteering commitment, from the "התחייבות:" line of the page. "3 שעות שבועיות
+ * (100 שעות במלגה)" is 100 and "300 שעות, כ-30 שעות בשבוע" is 300: the largest yearly figure counts, and
+ * a weekly figure alone is turned into a year (30 weeks). Null when no hours are written.
+ */
+export function commitmentHours(description: string | null | undefined): number | null {
+  const m = /התחייבות\s*:([^\n]{0,300})/.exec(description ?? "");
+  if (!m) return null;
+  const text = m[1];
+  let total: number | null = null;
+  let weekly: number | null = null;
+  for (const h of text.matchAll(/(\d{1,4})\s*שעות(\s*(?:בשבוע|שבועיות|לשבוע))?/g)) {
+    const n = Number(h[1]);
+    if (h[2]) weekly = Math.max(weekly ?? 0, n);
+    else total = Math.max(total ?? 0, n);
+  }
+  return total ?? (weekly !== null ? weekly * 30 : null);
+}
+
 export function volunteeringAcceptable(s: { volunteerCategory: string; volunteerHours: number | null }, p: Profile): boolean {
   if (s.volunteerCategory === "none") return true;
   if (s.volunteerCategory !== "required" || p.volunteerPreference === "no") return false;

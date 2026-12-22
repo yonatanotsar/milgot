@@ -9,9 +9,10 @@ import { evaluateEligibility } from "../scholarships/eligibility";
 import { daysUntil } from "../format";
 import { notify } from "../notifications";
 import { addEvent, getOrCreateApplication, prepareApplication } from "./service";
-import { volunteeringAcceptable } from "./compute";
+import { commitmentHours, volunteeringAcceptable } from "./compute";
 import type { Criterion } from "../types";
 import { isCashAward } from "../scholarships/monetary";
+import { termsMatch } from "../scholarships/synonyms";
 
 const PLACEHOLDER = /לא\s+חולצו\s+אוטומטית/;
 
@@ -24,16 +25,37 @@ export function worthOpening(results: { criterion: Criterion; outcome: string }[
   return results.length > 0 && results.every((r) => r.outcome === "met" || (r.criterion.required === false && r.outcome !== "unmet"));
 }
 
+const CLOSED_TEXT = /אין\s+הרשמה|ההרשמה\s+(נסגרה|הסתיימה)|לא\s+(נפתחה|תיפתח)\s+(ה)?הרשמה|מפרסם\s+את\s+מחזור\s+\d{4}\s+בלבד|בשנת\s+תשפ["״]?[א-ד](?![א-ת])/;
+const MUNICIPAL = /עיריית\s+([^\s,.()]+(?:[\s-][^\s,.()]+)?)|המועצה\s+(?:ה)?(?:מקומית|אזורית)\s+([^\s,.()]+(?:[\s-][^\s,.()]+)?)/;
+
+/**
+ * Reasons the app should not open an application by itself even when every condition is met: the page says
+ * registration is closed, or a city or council funds it (usually for its own residents, often unstated).
+ */
+export function openingBlocker(s: { name: string; organization?: string | null; description?: string | null }, profile: { city?: string }): string | null {
+  const text = `${s.name}\n${s.organization ?? ""}\n${(s.description ?? "").replace(/(מלגות\s+דומות|עוד\s+מלגות\s+בנושא)[\s\S]*$/, "")}`;
+  if (CLOSED_TEXT.test(text)) return "בדף כתוב שההרשמה סגורה או שהמחזור שפורסם ישן";
+  const mun = MUNICIPAL.exec(text);
+  if (mun || /ראש\s+העיר/.test(s.name)) {
+    const place = (mun?.[1] ?? mun?.[2] ?? "").trim();
+    if (!place || !profile.city || !(termsMatch(place, profile.city) || place.includes(profile.city) || profile.city.includes(place))) {
+      return `מלגה של רשות מקומית${place ? ` (${place})` : ""} — בדרך כלל לתושביה בלבד`;
+    }
+  }
+  return null;
+}
+
 /**
  * "כוללת התחייבות להתנדבות" cannot be settled from the text alone: it is met when the scholarship's known
  * volunteering (category and hours) fits what the user agreed to in the profile.
  */
 export function settleVolunteering<T extends { criterion: Criterion; outcome: string }>(
   results: T[],
-  s: { volunteerCategory: string; volunteerHours: number | null },
+  s: { volunteerCategory: string; volunteerHours: number | null; description?: string | null },
   profile: Parameters<typeof volunteeringAcceptable>[1],
 ): T[] {
-  const ok = volunteeringAcceptable(s, profile);
+  const hours = commitmentHours(s.description) ?? s.volunteerHours;
+  const ok = volunteeringAcceptable({ ...s, volunteerHours: hours }, profile);
   return results.map((r) =>
     r.criterion.kind === "text" && /התחייבות\s+להתנדבות/.test(r.criterion.text) && r.outcome !== "unmet" && ok ? { ...r, outcome: "met" } : r,
   );
@@ -60,6 +82,7 @@ export async function findMatches(userId: string): Promise<Match[]> {
       volunteerCategory: scholarships.volunteerCategory,
       volunteerHours: scholarships.volunteerHours,
       description: scholarships.description,
+      organization: scholarships.organization,
       amountMin: scholarships.amountMin,
       amountMax: scholarships.amountMax,
       amountText: scholarships.amountText,
@@ -77,6 +100,7 @@ export async function findMatches(userId: string): Promise<Match[]> {
     if (s.volunteerCategory === "required" && !volunteeringAcceptable(s, profile)) continue;
     const e = evaluateEligibility(criteria, profile);
     if (!worthOpening(settleVolunteering(e.results, s, profile))) continue;
+    if (openingBlocker(s, profile)) continue;
     out.push({ scholarshipId: s.id, name: s.name, score: e.score });
   }
   return out.sort((a, b) => b.score - a.score);
@@ -180,9 +204,11 @@ export async function findCandidates(userId: string): Promise<Candidate[]> {
     if (!criteria.length) continue;
     const e = evaluateEligibility(criteria, profile);
     const results = settleVolunteering(e.results, s, profile);
-    if (e.hasBlockingUnmet || worthOpening(results)) continue;
+    const blocker = openingBlocker(s, profile);
+    if (e.hasBlockingUnmet || (worthOpening(results) && !blocker)) continue;
     const met = results.filter((r) => r.outcome === "met").length;
     const unclear = results.filter((r) => r.outcome === "verify" || r.outcome === "unknown").map((r) => (r.criterion.kind === "text" ? r.criterion.text : r.explanationHe));
+    if (blocker) unclear.push(blocker);
     out.push({ scholarshipId: s.id, name: s.name, score: e.score, deadline: s.deadline, status: s.status, unclear, met });
   }
   return out.sort((a, b) => b.met - a.met || b.score - a.score);

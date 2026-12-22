@@ -167,3 +167,22 @@ describe("final-letter forms", () => {
     expect(v("תומך לחימה", { serviceType: "combat_support" })).toBe(true);
   });
 });
+
+import { commitmentHours } from "../src/lib/applications/compute";
+import { openingBlocker } from "../src/lib/applications/auto-open";
+describe("opening guards", () => {
+  it("reads total commitment hours", () => {
+    expect(commitmentHours("התחייבות: חונכות של 3 שעות שבועיות (100 שעות במלגה של 7,000 ₪) סכום")).toBe(100);
+    expect(commitmentHours("התחייבות: 300 שעות, כ-30 שעות בשבוע: ניהול צוות")).toBe(300);
+    expect(commitmentHours("התחייבות: 4 שעות בשבוע")).toBe(120);
+    expect(commitmentHours("אין התחייבות כתובה")).toBeNull();
+  });
+  it("holds back closed registration and other towns' scholarships", () => {
+    expect(openingBlocker({ name: "מלגת קרן", description: "בשנה\"ל תשפ\"ז אין הרשמה למלגאים חדשים." }, { city: "פתח תקווה" })).not.toBeNull();
+    expect(openingBlocker({ name: "מלגות לימודים של המועצה המקומית קריית עקרון" }, { city: "פתח תקווה" })).not.toBeNull();
+    expect(openingBlocker({ name: "מלגת ראש העיר", description: "מלגת ראש העיר של עיריית נהריה" }, { city: "פתח תקווה" })).not.toBeNull();
+    expect(openingBlocker({ name: "מלגת סטודנטים", description: "מטעם עיריית פתח תקווה" }, { city: "פתח תקווה" })).toBeNull();
+    expect(openingBlocker({ name: "מלגות לסטודנטים מתנדבים בחקלאות", description: "התנדבו בשנת תשפ\"ד" }, { city: "פתח תקווה" })).not.toBeNull();
+    expect(openingBlocker({ name: "מלגת פר\"ח", description: "חונכות ילדים" }, { city: "פתח תקווה" })).toBeNull();
+  });
+});
