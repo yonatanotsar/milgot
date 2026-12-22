@@ -59,6 +59,7 @@ export const PROFILE_FIELDS: ProfileFieldDef[] = [
   { key: "serviceType", label: "סוג שירות", section: "service", type: "select", options: SERVICE_TYPES, core: true },
   { key: "serviceDetails", label: "פרטי השירות (יחידה, תפקיד, משך)", section: "service", type: "textarea" },
   { key: "dischargeDate", label: "תאריך שחרור", section: "service", type: "date" },
+  { key: "militaryUnit", label: "יחידה צבאית (למשל: אגוז, גולני, 8200)", section: "service", type: "text" },
   { key: "reserveDaysLastYear", label: "ימי מילואים בשנה האחרונה", section: "service", type: "number" },
   // Socio-economic
   { key: "familyStatus", label: "מצב משפחתי", section: "socio", type: "select", options: { single: "רווק/ה", married: "נשוי/אה", divorced: "גרוש/ה", widowed: "אלמן/ה" } },

@@ -186,3 +186,16 @@ describe("opening guards", () => {
     expect(openingBlocker({ name: "מלגת פר\"ח", description: "חונכות ילדים" }, { city: "פתח תקווה" })).toBeNull();
   });
 });
+
+describe("military unit", () => {
+  const egoz = { militaryUnit: "אגוז", serviceType: "combat" };
+  it("matches the user's unit and its brigade, rules out others", () => {
+    expect(v("בוגרי יחידת שלדג", egoz)).toBe(false);
+    expect(v("בוגרי סיירת גולני (סיירת, עורב או פלחה\"ן)", egoz)).toBe(false);
+    expect(v("לוחמי שייטת 13 עם 60 חודשי שירות לפחות וסיכת לוחם", egoz)).toBe(false);
+    expect(v("בוגרי יחידת אגוז", egoz)).toBe(true);
+    expect(v("בוגרי יחידת אגוז חברי העמותה", egoz)).toBeNull();
+    expect(v("לוחמי חטיבת הקומנדו", egoz)).toBe(true);
+    expect(v("בוגרי יחידת מגלן", {})).toBeNull();
+  });
+});

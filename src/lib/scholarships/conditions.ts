@@ -38,6 +38,43 @@ function studiesInIsrael(p: Profile): Verdict {
   return p.institution ? true : null;
 }
 
+/** Units that scholarship funds name, with the wider frameworks they belong to (Egoz is in the Commando Brigade). */
+const UNITS: [string, RegExp][] = [
+  ["egoz", /אגוז/],
+  ["maglan", /מגלן/],
+  ["duvdevan", /דובדבן/],
+  ["rimon", /רימון/],
+  ["commando", /חטיבת\s+(?:ה)?קומנדו|יחידות\s+(?:ה)?קומנדו|חטיבת\s+עוז/],
+  ["shaldag", /שלדג/],
+  ["matkal", /סיירת\s+מטכ["״]?ל|סיירת\s+מטכל/],
+  ["shayetet", /שייטת(?:\s*13)?/],
+  ["navy", /חיל\s+(?:ה)?ים|זרוע\s+(?:ה)?ים/],
+  ["yahalom", /יהל["״]?ם/],
+  ["oketz", /עוקץ/],
+  ["givati_recon", /סיירת\s+גבעתי|עמותת\s+השועל/],
+  ["golani_recon", /סיירת\s+גולני|עורב\s+גולני|פלחה["״]?ן/],
+  ["golani", /גולני/],
+  ["8200", /8200|היחידה\s+הטכנולוגית|יחידה\s+81\b|81\s+של\s+אמ["״]?ן/],
+  ["paratroopers", /צנחנים/],
+];
+const UNIT_RE = new RegExp(UNITS.map(([, re]) => re.source).join("|"));
+const WIDER: Record<string, string[]> = { egoz: ["commando"], maglan: ["commando"], duvdevan: ["commando"], rimon: ["commando"], shayetet: ["navy"], golani_recon: ["golani"] };
+
+function unitsIn(text: string): Set<string> {
+  return new Set(UNITS.filter(([, re]) => re.test(text)).map(([k]) => k));
+}
+
+function unitVerdict(p: Profile, clause: string): Verdict {
+  if (!p.militaryUnit?.trim()) return null;
+  const mine = unitsIn(p.militaryUnit);
+  for (const k of [...mine]) for (const w of WIDER[k] ?? []) mine.add(w);
+  if (!mine.size) return null; // a unit the app does not know: the user confirms
+  const named = unitsIn(clause);
+  if (![...named].some((k) => mine.has(k))) return false;
+  // "חברי העמותה", "60 חודשי שירות לפחות": the unit fits, the rest is for the user to confirm.
+  return /חברי|חבר\s|עמית|לפחות|\d{2}/.test(clause.replace(/8200|13|81/g, "")) ? null : true;
+}
+
 interface Detector {
   re: RegExp;
   test: (p: Profile, clause: string, m: RegExpExecArray) => Verdict;
@@ -97,6 +134,8 @@ const DETECTORS: Detector[] = [
   { re: /(^|\s)(נשים|לנשים|סטודנטיות|אימהות|בנות)(\s|$)/, test: (p, c) => (/גברים/.test(c) ? null : p.gender ? p.gender === "female" : null) },
   { re: /(^|\s)גברים(\s|$)/, test: (p, c) => (/נשים/.test(c) ? null : p.gender ? p.gender === "male" : null) },
   // Military service.
+  // Unit associations ("בוגרי יחידת שלדג", "בוגרי סיירת גולני (סיירת, עורב או פלחה"ן)"): checked against the unit in the profile.
+  { re: UNIT_RE, test: (p, c) => unitVerdict(p, c), whole: true },
   { re: /לוחמ|לוחם|קרבי|תעודת\s+לוחם/, test: (p) => (p.serviceType ? p.serviceType === "combat" : null) },
   { re: /תומכ(י)?\s+לחימה|תומך\s+לחימה/, test: (p) => (p.serviceType ? ["combat", "combat_support"].includes(p.serviceType) : null) },
   { re: /שירות\s+לאומי|שירות\s+אזרחי/, test: (p) => (p.serviceType ? p.serviceType === "national_service" : null) },
