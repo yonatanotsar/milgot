@@ -7,6 +7,7 @@ import { refreshOpenApplications } from "@/lib/applications/service";
 import { PRE_SUBMISSION } from "@/lib/applications/compute";
 import { userFromUploadToken } from "@/lib/upload-tokens";
 import { audit } from "@/lib/audit";
+import { getProfile } from "@/lib/profile";
 import { autoOpenMatches, findCandidates } from "@/lib/applications/auto-open";
 
 /**
@@ -25,5 +26,10 @@ export async function POST(req: Request) {
   await audit(user.id, "applications.refresh");
   // Scholarships left for the user to decide on, with the conditions the app could not check (no profile values).
   const candidates = (await findCandidates(user.id).catch(() => [])).map((c) => ({ name: c.name, score: c.score, deadline: c.deadline, status: c.status, met: c.met, unclear: c.unclear }));
-  return NextResponse.json({ ok: true, open, opened: opened.map((m) => m.name), candidates });
+  // Which matching-relevant profile fields are still empty (names only, never values).
+  const profile = await getProfile(user.id);
+  const gaps = ["serviceType", "dischargeDate", "academicYear", "fieldOfStudy", "institution", "city", "dateOfBirth", "gpa", "volunteerPreference", "maxVolunteerHours", "socioeconomicStatus", "activeReservist", "reserveDaysLastYear"].filter(
+    (k) => !String(profile[k] ?? "").trim(),
+  );
+  return NextResponse.json({ ok: true, open, opened: opened.map((m) => m.name), candidates, gaps });
 }

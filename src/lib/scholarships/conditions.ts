@@ -7,7 +7,7 @@
 //  - "unmet" when the profile clearly rules it out;
 //  - otherwise null: the user confirms it themselves.
 import { ageFrom, type Profile } from "../profile";
-import { termsMatch } from "./synonyms";
+import { broaderMatch, termsMatch } from "./synonyms";
 
 export type Verdict = boolean | null;
 
@@ -17,6 +17,8 @@ const inGroups = (p: Profile, g: string) => (p.populationGroups ?? "").split(","
 const answer = (p: Profile, key: string, group?: string): Verdict => (group && inGroups(p, group) ? true : yn(p[key]));
 
 const HEB_YEAR: Record<string, number> = { "א": 1, "ב": 2, "ג": 3, "ד": 4, "ה": 5, "ו": 6 };
+const WORD_YEAR: Record<string, number> = { "ראשונה": 1, "שנייה": 2, "שניה": 2, "שלישית": 3, "רביעית": 4, "חמישית": 5 };
+const WORD_NUM: Record<string, number> = { "שנה": 1, "שנתיים": 2, "שלוש": 3, "ארבע": 4, "חמש": 5, "שש": 6, "שבע": 7, "שמונה": 8, "תשע": 9, "עשר": 10 };
 
 function servedInArmy(p: Profile): Verdict {
   if (!p.serviceType) return null;
@@ -151,6 +153,42 @@ const DETECTORS: Detector[] = [
       return /ומעלה|ואילך|משנה/.test(c) ? y >= n : y === n;
     },
     exact: true,
+  },
+  // Academic year spelled out ("שנה שלישית ואילך").
+  {
+    re: /(?:משנה|שנה|שנת)\s+(ראשונה|שנייה|שניה|שלישית|רביעית|חמישית)\s*(?:ומעלה|ואילך|והלאה)?/,
+    test: (p, c, m) => {
+      const y = Number(p.academicYear);
+      if (!y) return null;
+      const n = WORD_YEAR[m[1]];
+      return /ומעלה|ואילך|והלאה|משנה/.test(c) ? y >= n : y === n;
+    },
+    exact: true,
+  },
+  // Time since discharge ("עד שלוש שנים מהשחרור משירות סדיר", "עד 5 שנים מתום השירות").
+  {
+    re: /עד\s+(\d+|שנה|שנתיים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר)\s*(?:שנים)?\s+מ(?:תום\s+|סיום\s+)?(?:ה)?(?:שחרור|שירות)/,
+    test: (p, c, m) => {
+      if (!p.dischargeDate) return null;
+      const limit = /^\d+$/.test(m[1]) ? Number(m[1]) : WORD_NUM[m[1]];
+      const years = (Date.now() - new Date(p.dischargeDate).getTime()) / (365.25 * 86400_000);
+      if (!Number.isFinite(years) || !limit) return null;
+      // "או עד 10 שנים למשרתי מילואים" and similar alternatives are left for the user.
+      return years <= limit ? true : /או\s+עד/.test(c) ? null : false;
+    },
+    exact: true,
+    whole: true,
+  },
+  // A list of fields of study ("תחום לימודים מרשימת הקרן: הנדסה, מחשבים, מתמטיקה").
+  {
+    re: /^תחום\s+(?:ה)?לימודים(?:\s+מרשימת\s+\S+)?\s*:\s*(.+)$/,
+    test: (p, _c, m) => {
+      if (!p.fieldOfStudy) return null;
+      const items = m[1].split(/\s*(?:,|\sאו\s|\sו(?=\S))\s*/).filter((x) => x.trim().length > 1);
+      return items.some((x) => termsMatch(x, p.fieldOfStudy!) || broaderMatch(x, p.fieldOfStudy!));
+    },
+    exact: true,
+    whole: true,
   },
   // Score thresholds.
   { re: /ממוצע\s+בגרות\s+(\d{2,3})\s*ומעלה/, test: (p, _c, m) => (p.bagrutAverage ? Number(p.bagrutAverage) >= Number(m[1]) : null), exact: true },

@@ -130,3 +130,21 @@ describe("sitemap sources", () => {
     expect(parseFeed(xml).map((l) => l.url)).toEqual(["https://grantly.co.il/", "https://grantly.co.il/scholarship/abc"]);
   });
 });
+
+describe("more spelled-out conditions", () => {
+  const base = { academicYear: "1", fieldOfStudy: "הנדסת חשמל", dischargeDate: "2024-03-01" } as Record<string, string>;
+  it("academic year in words", () => {
+    expect(v("שנה שלישית ואילך ללימודים האקדמיים", base)).toBe(false);
+    expect(v("שנה ראשונה", base)).toBe(true);
+  });
+  it("time since discharge", () => {
+    expect(v("עד שלוש שנים מהשחרור משירות סדיר", base)).toBe(true);
+    expect(v("עד שנה מהשחרור", base)).toBe(false);
+    expect(v("עד 5 שנים מתום השירות הסדיר, או עד 10 שנים למשרתי מילואים פעילים", base)).toBe(true);
+    expect(v("עד שלוש שנים מהשחרור", { academicYear: "1" })).toBeNull();
+  });
+  it("a list of fields of study", () => {
+    expect(v("תחום לימודים מרשימת הקרן: הנדסה, מחשבים, מתמטיקה, כלכלה, ניהול או משפטים", base)).toBe(true);
+    expect(v("תחום לימודים: רפואה, סיעוד או חינוך", base)).toBe(false);
+  });
+});

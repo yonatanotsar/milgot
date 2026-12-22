@@ -111,7 +111,7 @@ const BROADER_FIELDS: [string, RegExp][] = [
   ["מדעי הטבע", /^(פיזיקה|כימיה|ביולוגיה|מדעי החיים|מדעי כדור הארץ|מתמטיקה)|physics|chemistry|biology/],
 ];
 
-function broaderMatch(broad: string, specific: string): boolean {
+export function broaderMatch(broad: string, specific: string): boolean {
   return BROADER_FIELDS.some(([b, re]) => broad === b && re.test(specific));
 }
 
