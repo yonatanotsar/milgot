@@ -57,6 +57,13 @@
       "when": 1798161430982,
       "tag": "0007_paid_studies",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798162467957,
+      "tag": "0008_paid_studies_eligibility",
+      "breakpoints": true
     }
   ]
 }

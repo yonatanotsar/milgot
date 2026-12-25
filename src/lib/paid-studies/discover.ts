@@ -9,7 +9,7 @@ import { notify } from "../notifications";
 import { POOL_SOURCES, type PoolSource } from "./sources";
 
 const PAY_HE = /בתשלום|תמורת\s+תשלום|תשלום\s+(של|בסך|בגובה)|יקבלו\s+(תשלום|תגמול)|תגמול\s+כספי|₪|ש["״]ח|שקלים/;
-const PAY_EN = /\b(compensat\w*|reimburs\w*|stipend|remunerat\w*|(?<!un)paid\s+(study|studies|participants?|research|experiments?)|payment\s+(of|for)|participants\s+will\s+(be\s+)?(paid|receive)|gift\s+card|\d+\s?(NIS|ILS|shekels?))\b|[$£]\s?\d+/i;
+const PAY_EN = /\b((financial|monetary)\s+(compensation|incentive)|will\s+be\s+(compensated|paid|reimbursed)|receive\s+(a\s+)?(compensation|payment|stipend|gift\s+card|voucher)|compensat(ed|ion)\s+for\s+(their|your|the)\s+(time|participation|travel)|reimburs(ed|ement)\s+(for|of)\s+(travel|expenses|their\s+time)|(?<!un)paid\s+(study|studies|participants?|research|experiments?|volunteers?)|stipend|remuneration|gift\s+card|\d+\s?(NIS|ILS|shekels?))\b|[$£]\s?\d+/i;
 
 /** Whether a text says that participants are paid. */
 export function mentionsPay(text: string): boolean {
@@ -95,6 +95,13 @@ interface CtStudy {
   };
 }
 
+/** "18 Years" → 18, "6 Months" → 0. */
+export function ageYears(v: string | undefined): number | null {
+  const m = /^(\d+)\s*(Year|Month|Week|Day)/i.exec(v ?? "");
+  if (!m) return null;
+  return /year/i.test(m[2]) ? Number(m[1]) : 0;
+}
+
 /** One recruiting clinical trial in Israel that accepts healthy volunteers, as a row. Null when it does not qualify. */
 export function trialRow(s: CtStudy) {
   const p = s.protocolSection ?? {};
@@ -110,6 +117,9 @@ export function trialRow(s: CtStudy) {
   const sex = el.sex === "MALE" ? "גברים" : el.sex === "FEMALE" ? "נשים" : "";
   return {
     key: `ct:${id}`,
+    minAge: ageYears(el.minimumAge),
+    maxAge: ageYears(el.maximumAge),
+    sex: el.sex === "MALE" ? "male" : el.sex === "FEMALE" ? "female" : null,
     values: {
       kind: "clinical",
       title: p.identificationModule?.briefTitle ?? id,
@@ -167,7 +177,7 @@ export async function discoverPaidStudies(): Promise<{ checked: number; shown: n
     const trials = await fetchTrials();
     const seen = new Set<string>();
     for (const t of trials) {
-      const r = await upsert(t.key, t.values);
+      const r = await upsert(t.key, { ...t.values, minAge: t.minAge, maxAge: t.maxAge, sex: t.sex });
       seen.add(t.key);
       checked++;
       if (t.values.payMentioned && !r.wasShown) newly.push(t.key);

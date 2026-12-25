@@ -8,6 +8,8 @@ describe("paid studies parsing", () => {
     expect(mentionsPay("Healthy volunteers, $50 per visit")).toBe(true);
     expect(mentionsPay("The study is unpaid and voluntary")).toBe(false);
     expect(mentionsPay("השתתפות תמורת קרדיט בקורס")).toBe(false);
+    expect(mentionsPay("compensatory hyperinsulinemia was observed")).toBe(false);
+    expect(mentionsPay("Volunteers will be compensated for their time")).toBe(true);
   });
   it("reads the amount", () => {
     expect(payPhrase("התשלום הוא 40 ש\"ח לשעה")).toBe('40 ש"ח לשעה');
@@ -26,7 +28,7 @@ describe("paid studies parsing", () => {
       protocolSection: {
         identificationModule: { nctId: "NCT01", briefTitle: "Vaccine study" },
         statusModule: { overallStatus: "RECRUITING" },
-        eligibilityModule: { healthyVolunteers: true, eligibilityCriteria: "Participants will be compensated", minimumAge: "18 Years", sex: "ALL" },
+        eligibilityModule: { healthyVolunteers: true, eligibilityCriteria: "Participants will be compensated for their time", minimumAge: "18 Years", sex: "ALL" },
         contactsLocationsModule: { locations: [{ facility: "Sheba", city: "Ramat Gan", country: "Israel", status: "RECRUITING" }] },
       },
     };
@@ -34,6 +36,8 @@ describe("paid studies parsing", () => {
     expect(r.key).toBe("ct:NCT01");
     expect(r.values.payMentioned).toBe(true);
     expect(r.values.location).toBe("Sheba, Ramat Gan");
+    expect(r.minAge).toBe(18);
+    expect(r.maxAge).toBeNull();
     expect(trialRow({ protocolSection: { ...base.protocolSection, eligibilityModule: { healthyVolunteers: false } } })).toBeNull();
     expect(trialRow({ protocolSection: { ...base.protocolSection, contactsLocationsModule: { locations: [{ country: "Germany" }] } } })).toBeNull();
   });

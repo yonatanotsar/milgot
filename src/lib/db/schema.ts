@@ -359,6 +359,10 @@ export const paidStudies = pgTable("paid_studies", {
   infoUrl: text("info_url").notNull(),
   signupUrl: text("signup_url"),
   healthyVolunteers: boolean("healthy_volunteers"),
+  /** Who a trial is for (from the registry): ages in years and male / female / null for all. */
+  minAge: integer("min_age"),
+  maxAge: integer("max_age"),
+  sex: text("sex"),
   status: text("status").notNull().default("unverified"), // verified | unreachable | closed | unverified
   lastError: text("last_error"),
   checkedAt: timestamp("checked_at", { withTimezone: true }),

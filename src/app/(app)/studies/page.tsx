@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { paidStudies, type PaidStudy } from "@/lib/db/schema";
-import { getProfile } from "@/lib/profile";
+import { ageFrom, getProfile } from "@/lib/profile";
 import { Alert, Badge, Card, Empty, LinkButton, PageHeader } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import { termsMatch } from "@/lib/scholarships/synonyms";
@@ -77,9 +77,15 @@ export default async function StudiesPage() {
   const profile = await getProfile(user.id);
   const rows = await db.select().from(paidStudies).where(eq(paidStudies.status, "verified")).orderBy(desc(paidStudies.updatedAt));
   const unreachable = await db.select({ title: paidStudies.title, org: paidStudies.organization }).from(paidStudies).where(and(eq(paidStudies.status, "unreachable")));
+  const age = ageFrom(profile.dateOfBirth);
+  const gender = profile.gender === "male" || profile.gender === "female" ? profile.gender : null;
+  // A trial is shown only when the profile does not rule it out (sex, age range as written in the registry).
+  const fits = (r: PaidStudy) => (!r.sex || !gender || r.sex === gender) && (age === null || ((r.minAge === null || age >= r.minAge) && (r.maxAge === null || age <= r.maxAge)));
   const pools = rows.filter((r) => r.kind !== "clinical" && r.payMentioned);
-  const trialsPaid = rows.filter((r) => r.kind === "clinical" && r.payMentioned);
-  const trialsOther = rows.filter((r) => r.kind === "clinical" && !r.payMentioned);
+  const trials = rows.filter((r) => r.kind === "clinical");
+  const hiddenTrials = trials.filter((r) => !fits(r)).length;
+  const trialsPaid = trials.filter((r) => fits(r) && r.payMentioned);
+  const trialsOther = trials.filter((r) => fits(r) && !r.payMentioned);
   return (
     <>
       <PageHeader
@@ -107,6 +113,9 @@ export default async function StudiesPage() {
           <h2 className="text-xl font-bold">
             ניסויים קליניים בתשלום למתנדבים בריאים <span className="text-base font-normal text-slate-500">({trialsPaid.length})</span>
           </h2>
+          <p className="text-sm text-slate-600">
+            {hiddenTrials > 0 && `${hiddenTrials} ניסויים לא מוצגים כי הם מיועדים לגיל או למגדר אחרים לפי הפרופיל שלך. `}
+          </p>
           <p className="text-sm text-slate-600">ניסויים שמגייסים עכשיו בישראל, מתוך המאגר הרשמי <span className="ltr" dir="ltr">ClinicalTrials.gov</span>, שבתיאור שלהם כתוב שיש תשלום או החזר.</p>
         </div>
         <div className="mb-4">
