@@ -13,11 +13,12 @@ const ITEMS: { href: string; label: string; icon: string }[] = [
   { href: "/documents", label: "מסמכים", icon: "▤" },
   { href: "/notifications", label: "התראות", icon: "◔" },
   { href: "/assistant", label: "עוזר אישי", icon: "✦" },
+  { href: "/studies", label: "ניסויים בתשלום", icon: "⚗" },
   { href: "/discovery", label: "איתור מלגות", icon: "⌕" },
   { href: "/settings", label: "הגדרות", icon: "⚙" },
 ];
 
-export function NavLinks({ unread, missing }: { unread: number; missing: number }) {
+export function NavLinks({ unread, missing, studies = false }: { unread: number; missing: number; studies?: boolean }) {
   const path = usePathname();
   const ref = useRef<HTMLElement>(null);
   // The phone menu is a <details>; close it once the new page is shown.
@@ -27,7 +28,7 @@ export function NavLinks({ unread, missing }: { unread: number; missing: number 
   }, [path]);
   return (
     <nav ref={ref} className="flex flex-col gap-1">
-      {ITEMS.map((i) => {
+      {ITEMS.filter((i) => studies || i.href !== "/studies").map((i) => {
         const active = path === i.href || path.startsWith(`${i.href}/`);
         const count = i.href === "/notifications" ? unread : i.href === "/missing" ? missing : 0;
         return (

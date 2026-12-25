@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { Alert, Card, CardTitle, Flash, Input, Label, LinkButton, PageHeader, Select } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { changePasswordAction, saveSettingsAction, setAutoOpenAction, setStandingAuthorizationAction } from "@/app/actions";
+import { changePasswordAction, saveSettingsAction, setAutoOpenAction, setPaidStudiesAction, setStandingAuthorizationAction } from "@/app/actions";
 import { formatDateTime } from "@/lib/format";
 import { env } from "@/lib/env";
 import { InstallAppCard } from "@/components/pwa";
@@ -39,6 +39,8 @@ const ACTIONS: Record<string, string> = {
   "settings.autosubmit_all.revoke": "ביטול האישור הכללי להגשה אוטומטית",
   "settings.auto_open.enable": "הפעלת פתיחת בקשות אוטומטית",
   "settings.auto_open.disable": "כיבוי פתיחת בקשות אוטומטית",
+  "settings.paid_studies.enable": "הפעלת ניסויים בתשלום",
+  "settings.paid_studies.disable": "כיבוי ניסויים בתשלום",
   "application.withdraw": "סימון בקשה כלא רלוונטית",
   "application.eligibility_confirm": "אישור תנאי זכאות",
   "application.mark_submitted": "סימון הגשה ידנית",
@@ -112,6 +114,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </section>
         </div>
       </Card>
+      <Card id="studies" className="mb-6">
+        <CardTitle>ניסויים בתשלום</CardTitle>
+        <div className="space-y-2 text-sm">
+          <p className="text-slate-600">
+            הצגת ניסויים ומחקרים שמשלמים למשתתפים: מערכות הניסויים של האוניברסיטאות, מעבדות, פלטפורמות מחקר מקוונות וניסויים קליניים שמקבלים מתנדבים בריאים. המערכת בודקת כל מקור פעם ביום ושולחת התראה על ניסוי חדש. ההרשמה עצמה תמיד נעשית על ידך, באתר הרשמי.
+          </p>
+          <form action={setPaidStudiesAction} id="studies-form">
+            <input type="hidden" name="enable" value={user.showPaidStudies ? "no" : "yes"} />
+            {user.showPaidStudies && <Alert tone="blue">ניסויים בתשלום מוצגים בתפריט.</Alert>}
+            <div className="mt-2">
+              <SubmitButton variant="outline">{user.showPaidStudies ? "כיבוי ניסויים בתשלום" : "הפעלת ניסויים בתשלום"}</SubmitButton>
+            </div>
+          </form>
+        </div>
+      </Card>
       <div className="mb-6">
         <UploadCodeCard />
       </div>
@@ -155,7 +172,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <Card>
           <CardTitle>הנתונים שלי</CardTitle>
           <p className="mb-3 text-sm text-slate-600">ייצוא כל המידע שלך (פרופיל, בקשות, התראות ורשימת מסמכים) לקובץ JSON.</p>
-          <LinkButton href="/api/export" variant="outline">
+          <LinkButton href="/api/export" variant="outline" download>
             ייצוא נתונים
           </LinkButton>
         </Card>

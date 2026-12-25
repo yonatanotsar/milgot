@@ -35,6 +35,8 @@ export const users = pgTable("users", {
   standingDeclaration: boolean("standing_declaration").notNull().default(false),
   /** Open applications by itself for newly found scholarships that match the profile. */
   autoOpenApplications: boolean("auto_open_applications").notNull().default(false),
+  /** Show paid research studies (experiments, surveys, clinical trials) in the app and notify about new ones. */
+  showPaidStudies: boolean("show_paid_studies").notNull().default(false),
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
   createdAt: createdAt(),
@@ -331,3 +333,36 @@ export const uploadTokens = pgTable("upload_tokens", {
   uses: integer("uses").notNull().default(0),
   createdAt: createdAt(),
 });
+
+/**
+ * Paid research participation found and checked by the runner: participant pools of universities and labs,
+ * online study platforms, and recruiting clinical trials. Only rows the runner verified are shown.
+ * The app never signs anyone up: each row links to the official sign-up page.
+ */
+export const paidStudies = pgTable("paid_studies", {
+  id: id(),
+  /** Stable key: "pool:<slug>" for curated sources, "ct:<NCT id>" for clinical trials. */
+  key: text("key").notNull().unique(),
+  kind: text("kind").notNull(), // pool | lab | online | clinical
+  title: text("title").notNull(),
+  organization: text("organization").notNull().default(""),
+  /** Institution whose students it is for, when it is limited to them (as written on the page). */
+  institution: text("institution"),
+  /** students_of_institution | students | public | unknown, read from the page itself. */
+  audience: text("audience").notNull().default("unknown"),
+  description: text("description").notNull().default(""),
+  payText: text("pay_text"),
+  /** Whether the page itself mentions payment. Rows without it are not shown as paid. */
+  payMentioned: boolean("pay_mentioned").notNull().default(false),
+  online: boolean("online"),
+  location: text("location"),
+  infoUrl: text("info_url").notNull(),
+  signupUrl: text("signup_url"),
+  healthyVolunteers: boolean("healthy_volunteers"),
+  status: text("status").notNull().default("unverified"), // verified | unreachable | closed | unverified
+  lastError: text("last_error"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type PaidStudy = typeof paidStudies.$inferSelect;

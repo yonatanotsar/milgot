@@ -22,7 +22,14 @@ export function Button({ variant = "primary", className, ...p }: ButtonHTMLAttri
   return <button className={cn(BASE_BTN, VARIANTS[variant], className)} {...p} />;
 }
 
-export function LinkButton({ href, variant = "primary", className, children, external }: { href: string; variant?: Variant; className?: string; children: ReactNode; external?: boolean }) {
+export function LinkButton({ href, variant = "primary", className, children, external, download }: { href: string; variant?: Variant; className?: string; children: ReactNode; external?: boolean; download?: boolean }) {
+  // A file download is a plain link: next/link would prefetch it in the background.
+  if (download)
+    return (
+      <a href={href} download className={cn(BASE_BTN, VARIANTS[variant], className)}>
+        {children}
+      </a>
+    );
   if (external)
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={cn(BASE_BTN, VARIANTS[variant], className)}>

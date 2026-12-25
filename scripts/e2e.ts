@@ -410,7 +410,7 @@ async function main() {
     const assistantPromptText = await page.locator("[data-testid=copy-to-claude] textarea").inputValue();
     check(!assistantPromptText.includes("123456782") && !assistantPromptText.includes("0501234567"), "ההנחיה ל-Claude אינה כוללת ת״ז או טלפון");
     await auditPage(page, "עוזר אישי");
-    for (const p of ["/applications", "/discovery", "/settings", "/scholarships/new"]) {
+    for (const p of ["/applications", "/discovery", "/settings", "/scholarships/new", "/studies"]) {
       await page.goto(`${BASE}${p}`);
       await auditPage(page, p);
     }
@@ -468,6 +468,11 @@ async function main() {
        values ('תוכנית יזמות לבדיקה', 'גוף בדיקה', 'הירשמו לרשימת ההמתנה ונעדכן כשהמחזור הבא של התוכנית ייפתח.', $1, $1, (current_date + 30), 'open', $2::jsonb, '[]'::jsonb, '[]'::jsonb, 'none', 'ללא התנדבות', false)`,
       [`${BASE}/demo-forms/sample-excellence?v=program`, JSON.stringify([{ kind: "degree", values: ["bachelor"], required: true }])],
     );
+    await page.goto(`${BASE}/settings#studies`);
+    check(!(await page.locator("nav").first().innerText()).includes("ניסויים בתשלום"), "ניסויים בתשלום לא מוצגים בתפריט לפני הפעלה");
+    await act(page, page.locator("#studies-form button[type=submit]"));
+    check(page.url().includes("/studies") && (await page.innerText("main")).includes("ניסויים בתשלום"), "הפעלת ניסויים בתשלום פותחת את העמוד");
+    check((await page.locator("nav").first().innerText()).includes("ניסויים בתשלום"), "ניסויים בתשלום מוצגים בתפריט אחרי הפעלה");
     await page.goto(`${BASE}/settings#automation`);
     await auditPage(page, "הגדרות אוטומציה");
     await act(page, page.locator("form:has(input[name=enable][value=yes]) button[type=submit]"));

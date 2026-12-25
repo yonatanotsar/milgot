@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const missing = aggregateMissing(apps.map((a) => ({ id: a.id, scholarshipName: "", missing: a.missing }))).length;
   const sidebar = (
     <>
-      <NavLinks unread={unread} missing={missing} />
+      <NavLinks unread={unread} missing={missing} studies={user.showPaidStudies} />
       <div className="mt-6 border-t border-slate-200 pt-4 text-sm">
         <p className="truncate px-3 text-slate-600">{user.displayName || user.email}</p>
         <form action={logoutAction}>

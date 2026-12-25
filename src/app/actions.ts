@@ -600,3 +600,12 @@ export async function getProfileForClient() {
   const u = await requireUser();
   return getProfile(u.id);
 }
+
+export async function setPaidStudiesAction(fd: FormData) {
+  const u = await requireUser();
+  const on = str(fd, "enable") === "yes";
+  await db.update(users).set({ showPaidStudies: on }).where(eq(users.id, u.id));
+  await audit(u.id, on ? "settings.paid_studies.enable" : "settings.paid_studies.disable", "user", u.id);
+  revalidatePath("/", "layout");
+  go(on ? "/studies" : "/settings#studies", { ok: on ? "ניסויים בתשלום הופעלו. תקבל/י התראה על כל ניסוי חדש שיימצא." : "ניסויים בתשלום כובו." });
+}

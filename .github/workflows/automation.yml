@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "all = queue + deadlines + daily discovery · discovery = scan scholarship sources now · queue = automation queue only · setup = first-time database setup (discovery sources) · samples = add sample scholarships"
+        description: "all = queue + deadlines + daily discovery · discovery = scan scholarship sources now · studies = check paid-study sources now · queue = automation queue only · setup = first-time database setup (discovery sources) · samples = add sample scholarships"
         default: discovery
         type: choice
-        options: [all, discovery, queue, setup, samples]
+        options: [all, discovery, studies, queue, setup, samples]
 
 concurrency:
   group: automation
@@ -53,4 +53,4 @@ jobs:
           npx tsx scripts/seed.ts ${{ github.event.inputs.task == 'setup' && '--sources-only' || '' }}
       - name: Run automation
         if: github.event.inputs.task != 'setup' && github.event.inputs.task != 'samples'
-        run: npx tsx scripts/automation.ts ${{ github.event.inputs.task == 'queue' && '--queue' || '' }} ${{ github.event.inputs.task == 'discovery' && '--discovery' || '' }}
+        run: npx tsx scripts/automation.ts ${{ github.event.inputs.task == 'queue' && '--queue' || '' }} ${{ github.event.inputs.task == 'discovery' && '--discovery' || '' }} ${{ github.event.inputs.task == 'studies' && '--studies' || '' }}

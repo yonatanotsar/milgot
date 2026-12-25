@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { audienceFrom, mentionsPay, payPhrase, trialRow } from "../src/lib/paid-studies/discover";
+
+describe("paid studies parsing", () => {
+  it("detects payment in Hebrew and English", () => {
+    expect(mentionsPay("ניתן להשתתף בניסויים בתשלום במערכת SONA")).toBe(true);
+    expect(mentionsPay("Participants will receive compensation for their time")).toBe(true);
+    expect(mentionsPay("Healthy volunteers, $50 per visit")).toBe(true);
+    expect(mentionsPay("The study is unpaid and voluntary")).toBe(false);
+    expect(mentionsPay("השתתפות תמורת קרדיט בקורס")).toBe(false);
+  });
+  it("reads the amount", () => {
+    expect(payPhrase("התשלום הוא 40 ש\"ח לשעה")).toBe('40 ש"ח לשעה');
+    expect(payPhrase("you will be paid $25 per hour")).toBe("$25 per hour");
+    expect(payPhrase("בתשלום")).toBeNull();
+  });
+  it("reads the audience", () => {
+    expect(audienceFrom("המערכת פתוחה גם לקהל הרחב")).toBe("public");
+    expect(audienceFrom("Open to the general public aged 18+")).toBe("public");
+    expect(audienceFrom("לסטודנטים באוניברסיטה בלבד")).toBe("students_of_institution");
+    expect(audienceFrom("ניסויים לסטודנטים")).toBe("students");
+    expect(audienceFrom("ניסויים")).toBe("unknown");
+  });
+  it("keeps only recruiting Israeli trials that take healthy volunteers", () => {
+    const base = {
+      protocolSection: {
+        identificationModule: { nctId: "NCT01", briefTitle: "Vaccine study" },
+        statusModule: { overallStatus: "RECRUITING" },
+        eligibilityModule: { healthyVolunteers: true, eligibilityCriteria: "Participants will be compensated", minimumAge: "18 Years", sex: "ALL" },
+        contactsLocationsModule: { locations: [{ facility: "Sheba", city: "Ramat Gan", country: "Israel", status: "RECRUITING" }] },
+      },
+    };
+    const r = trialRow(base)!;
+    expect(r.key).toBe("ct:NCT01");
+    expect(r.values.payMentioned).toBe(true);
+    expect(r.values.location).toBe("Sheba, Ramat Gan");
+    expect(trialRow({ protocolSection: { ...base.protocolSection, eligibilityModule: { healthyVolunteers: false } } })).toBeNull();
+    expect(trialRow({ protocolSection: { ...base.protocolSection, contactsLocationsModule: { locations: [{ country: "Germany" }] } } })).toBeNull();
+  });
+});
