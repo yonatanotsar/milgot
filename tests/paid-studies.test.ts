@@ -10,6 +10,7 @@ describe("paid studies parsing", () => {
     expect(mentionsPay("השתתפות תמורת קרדיט בקורס")).toBe(false);
     expect(mentionsPay("compensatory hyperinsulinemia was observed")).toBe(false);
     expect(mentionsPay("Volunteers will be compensated for their time")).toBe(true);
+    expect(mentionsPay("students take part in research tasks for payment or course credit")).toBe(true);
   });
   it("reads the amount", () => {
     expect(payPhrase("התשלום הוא 40 ש\"ח לשעה")).toBe('40 ש"ח לשעה');

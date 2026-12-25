@@ -9,7 +9,7 @@ import { notify } from "../notifications";
 import { POOL_SOURCES, type PoolSource } from "./sources";
 
 const PAY_HE = /בתשלום|תמורת\s+תשלום|תשלום\s+(של|בסך|בגובה)|יקבלו\s+(תשלום|תגמול)|תגמול\s+כספי|₪|ש["״]ח|שקלים/;
-const PAY_EN = /\b((financial|monetary)\s+(compensation|incentive)|will\s+be\s+(compensated|paid|reimbursed)|receive\s+(a\s+)?(compensation|payment|stipend|gift\s+card|voucher)|compensat(ed|ion)\s+for\s+(their|your|the)\s+(time|participation|travel)|reimburs(ed|ement)\s+(for|of)\s+(travel|expenses|their\s+time)|(?<!un)paid\s+(study|studies|participants?|research|experiments?|volunteers?)|stipend|remuneration|gift\s+card|\d+\s?(NIS|ILS|shekels?))\b|[$£]\s?\d+/i;
+const PAY_EN = /\b((financial|monetary)\s+(compensation|incentive)|will\s+be\s+(compensated|paid|reimbursed)|receive\s+(a\s+)?(compensation|payment|stipend|gift\s+card|voucher)|compensat(ed|ion)\s+for\s+(their|your|the)\s+(time|participation|travel)|reimburs(ed|ement)\s+(for|of)\s+(travel|expenses|their\s+time)|(?<!un)paid\s+(study|studies|participants?|research|experiments?|volunteers?)|(in\s+exchange\s+)?for\s+(a\s+)?(payment|pay|monetary\s+reward)|payment\s+for\s+(participation|participating|their\s+time)|stipend|remuneration|gift\s+card|\d+\s?(NIS|ILS|shekels?))\b|[$£]\s?\d+/i;
 
 /** Whether a text says that participants are paid. */
 export function mentionsPay(text: string): boolean {
