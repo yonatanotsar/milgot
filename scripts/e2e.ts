@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { chromium, type Page } from "playwright";
+import { chromium, request, type Page } from "playwright";
 import { Client } from "pg";
 
 const PORT = 3100;
@@ -473,7 +473,11 @@ async function main() {
     await act(page, page.locator("#studies-form button[type=submit]"));
     check(page.url().includes("/studies") && (await page.innerText("main")).includes("ניסויים בתשלום"), "הפעלת ניסויים בתשלום פותחת את העמוד");
     check((await page.locator("nav").first().innerText()).includes("ניסויים בתשלום"), "ניסויים בתשלום מוצגים בתפריט אחרי הפעלה");
-    const mailRes = await page.request.post(`${BASE}/api/studies/mail`, {
+    // Same as the assistant does it: no session cookie, only a short-lived upload code.
+    const mailTok = "mlg_up_" + "e2e".repeat(10);
+    await dbc.query("insert into upload_tokens(user_id, token_hash, expires_at) select id, encode(digest($1, 'sha256'), 'hex'), now() + interval '5 minutes' from users where email='noa@example.com'", [mailTok]);
+    const mailRes = await (await request.newContext()).post(`${BASE}/api/studies/mail`, {
+      headers: { authorization: `Bearer ${mailTok}` },
       data: {
         messages: [
           { id: "m1", from: "biu-admin@sona-systems.net", subject: "מידע אישי למערכת הרשמה לניסויים", body: "שם משתמש: noa\nסיסמה: Secret123" },
