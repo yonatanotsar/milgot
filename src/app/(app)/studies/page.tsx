@@ -7,7 +7,7 @@ import { Alert, Badge, Card, Empty, LinkButton, PageHeader } from "@/components/
 import { formatDateTime } from "@/lib/format";
 import { termsMatch } from "@/lib/scholarships/synonyms";
 
-const KIND: Record<string, string> = { pool: "מערכת ניסויים", lab: "מעבדה", online: "מקוון", clinical: "ניסוי קליני" };
+const KIND: Record<string, string> = { pool: "מערכת ניסויים", lab: "מעבדה", online: "מקוון", clinical: "ניסוי קליני", sona: "ניסוי במערכת הניסויים שלך" };
 const AUDIENCE: Record<string, string> = {
   public: "פתוח לכולם",
   students: "לסטודנטים",
@@ -81,7 +81,8 @@ export default async function StudiesPage() {
   const gender = profile.gender === "male" || profile.gender === "female" ? profile.gender : null;
   // A trial is shown only when the profile does not rule it out (sex, age range as written in the registry).
   const fits = (r: PaidStudy) => (!r.sex || !gender || r.sex === gender) && (age === null || ((r.minAge === null || age >= r.minAge) && (r.maxAge === null || age <= r.maxAge)));
-  const pools = rows.filter((r) => r.kind !== "clinical" && r.payMentioned);
+  const pools = rows.filter((r) => r.kind !== "clinical" && r.kind !== "sona" && r.payMentioned);
+  const sona = rows.filter((r) => r.kind === "sona").sort((a, b) => Number(b.payMentioned) - Number(a.payMentioned));
   const trials = rows.filter((r) => r.kind === "clinical");
   const hiddenTrials = trials.filter((r) => !fits(r)).length;
   const trialsPaid = trials.filter((r) => fits(r) && r.payMentioned);
@@ -96,6 +97,17 @@ export default async function StudiesPage() {
         <div className="mb-6">
           <Alert tone="amber">ניסויים בתשלום כבויים אצלך, ולכן לא תקבל/י התראות על ניסויים חדשים. אפשר להפעיל אותם בהגדרות.</Alert>
         </div>
+      )}
+      {sona.length > 0 && (
+        <section className="mb-10">
+          <div className="mb-4 border-r-4 border-violet-400 pr-3">
+            <h2 className="text-xl font-bold">
+              ניסויים חדשים ממערכת הניסויים שלך <span className="text-base font-normal text-slate-500">({sona.length})</span>
+            </h2>
+            <p className="text-sm text-slate-600">ניסויים שהמערכת של האוניברסיטה שלחה עליהם מייל. ניסויים בתשלום מופיעים ראשונים; נרשמים אליהם באתר המערכת.</p>
+          </div>
+          <Grid rows={sona} institution={profile.institution} />
+        </section>
       )}
       <section className="mb-10">
         <div className="mb-4 border-r-4 border-brand-400 pr-3">

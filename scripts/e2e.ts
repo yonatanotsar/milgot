@@ -473,6 +473,20 @@ async function main() {
     await act(page, page.locator("#studies-form button[type=submit]"));
     check(page.url().includes("/studies") && (await page.innerText("main")).includes("ניסויים בתשלום"), "הפעלת ניסויים בתשלום פותחת את העמוד");
     check((await page.locator("nav").first().innerText()).includes("ניסויים בתשלום"), "ניסויים בתשלום מוצגים בתפריט אחרי הפעלה");
+    const mailRes = await page.request.post(`${BASE}/api/studies/mail`, {
+      data: {
+        messages: [
+          { id: "m1", from: "biu-admin@sona-systems.net", subject: "מידע אישי למערכת הרשמה לניסויים", body: "שם משתמש: noa\nסיסמה: Secret123" },
+          { id: "m2", from: "biu-admin@sona-systems.net", subject: "ניסוי חדש זמין", body: "שם הניסוי: זיכרון וקשב\nתשלום: 35 ש\"ח\nhttps://biu.sona-systems.com/exp_info.aspx?experiment_id=42" },
+        ],
+      },
+    });
+    const mailJson = await mailRes.json();
+    check(mailRes.ok() && mailJson.studies === 1 && mailJson.created === 1, `מייל ממערכת הניסויים נקלט, ומייל פרטי ההתחברות לא (${JSON.stringify(mailJson)})`);
+    const leaked = await dbc.query("select count(*)::int as n from paid_studies where description like '%Secret123%' or title like '%Secret123%'");
+    check(leaked.rows[0].n === 0, "סיסמה ממייל של מערכת הניסויים לא נשמרת");
+    await page.goto(`${BASE}/studies`);
+    check((await page.innerText("main")).includes("זיכרון וקשב"), "ניסוי מהמייל מוצג בעמוד ניסויים בתשלום");
     await page.goto(`${BASE}/settings#automation`);
     await auditPage(page, "הגדרות אוטומציה");
     await act(page, page.locator("form:has(input[name=enable][value=yes]) button[type=submit]"));

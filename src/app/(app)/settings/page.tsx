@@ -41,6 +41,7 @@ const ACTIONS: Record<string, string> = {
   "settings.auto_open.disable": "כיבוי פתיחת בקשות אוטומטית",
   "settings.paid_studies.enable": "הפעלת ניסויים בתשלום",
   "settings.paid_studies.disable": "כיבוי ניסויים בתשלום",
+  "studies.mail_ingest": "קריאת מיילים ממערכת הניסויים",
   "application.withdraw": "סימון בקשה כלא רלוונטית",
   "application.eligibility_confirm": "אישור תנאי זכאות",
   "application.mark_submitted": "סימון הגשה ידנית",
